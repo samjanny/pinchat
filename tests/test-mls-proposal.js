@@ -4,7 +4,7 @@
  * MLS Proposal + Commit struct tests.
  *
  * Uses the raw `proposal` (6 bytes) and `commit` (73 bytes) fields from
- * message-protection.json for cipher_suite = 2 to cross-verify struct
+ * message-protection.json for cipher_suite = 7 to cross-verify struct
  * serialization byte-for-byte.
  *
  * Covers:
@@ -44,7 +44,7 @@ function hex(u8) {
 }
 
 function main() {
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
 
     // ---------------------------------------------------------------------
     // Proposal - Remove variant from the IETF vector
@@ -77,7 +77,7 @@ function main() {
             'inline proposal type == psk'
         );
         assert(por.proposal.psk.psktype === 1, 'psk type == external (1)');
-        assert(por.proposal.psk.pskId.length === 32, 'psk_id is 32 bytes');
+        assert(por.proposal.psk.pskId.length === 48, 'psk_id is 48 bytes');
         assert(c.path === null, 'no UpdatePath on this commit');
 
         const round = Commit.commitBytes(c);

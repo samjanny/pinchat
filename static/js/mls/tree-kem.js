@@ -35,7 +35,7 @@
     /**
      * Derive the full path-secret chain starting from `leafSecret`.
      * Inputs:
-     *   leafSecret : Uint8Array of length HPKE.Nh (32 bytes)
+     *   leafSecret : Uint8Array of length HPKE.Nh (48 bytes)
      *   leafIndex  : leaf index of the committer
      *   nLeaves    : current number of leaves in the group
      *

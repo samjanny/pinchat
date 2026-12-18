@@ -136,7 +136,7 @@ async function buildKeyPackage() {
     );
     const keyPackage = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         initKey: initKp.publicKeyBytes,
         leafNode: leaf,
         extensions: [],
@@ -556,21 +556,21 @@ async function main() {
         const baseArgs = await joinArguments(alice, result, bob);
         const malformedSecretCases = [
             {
-                expected: 'joiner_secret must be 32 bytes',
+                expected: 'joiner_secret must be 48 bytes',
                 name: 'Welcome with a non-Nh joiner_secret is rejected',
                 mutateGroupSecrets: async (groupSecrets) => {
                     groupSecrets.joinerSecret = new Uint8Array(HPKE.Nh - 1);
                 },
             },
             {
-                expected: 'path_secret must be 32 bytes',
+                expected: 'path_secret must be 48 bytes',
                 name: 'Welcome with a non-Nh path_secret is rejected',
                 mutateGroupSecrets: async (groupSecrets) => {
                     groupSecrets.pathSecret = new Uint8Array(HPKE.Nh - 1);
                 },
             },
             {
-                expected: 'confirmed_transcript_hash must be 32 bytes',
+                expected: 'confirmed_transcript_hash must be 48 bytes',
                 name: 'Welcome with a non-Nh confirmed transcript hash is rejected',
                 mutateGroupInfo: async (groupInfo) => {
                     groupInfo.groupContext.confirmedTranscriptHash =
@@ -578,7 +578,7 @@ async function main() {
                 },
             },
             {
-                expected: 'confirmation_tag must be 32 bytes',
+                expected: 'confirmation_tag must be 48 bytes',
                 name: 'Welcome with a non-Nh confirmation tag is rejected',
                 mutateGroupInfo: async (groupInfo) => {
                     groupInfo.confirmationTag = new Uint8Array(HPKE.Nh - 1);
@@ -603,7 +603,7 @@ async function main() {
 
         // Exercise a historical parent outside the new joiner's direct path.
         // A path-only validator would never import this key. Use a
-        // correctly-prefixed but off-curve P-256 point so rejection also
+        // correctly-prefixed but off-curve P-384 point so rejection also
         // depends on ciphersuite key deserialization, not merely byte length.
         const aliceFour = await Group.Group.create({
             identity: await freshIdentity(),
@@ -623,7 +623,7 @@ async function main() {
             Nodes.ratchetTreeBytes(aliceFour.ratchetTree),
         );
         const parentIndex = 1;
-        const invalidOffCurvePoint = new Uint8Array(65);
+        const invalidOffCurvePoint = new Uint8Array(HPKE.Npk);
         invalidOffCurvePoint[0] = 0x04;
         malformedTree[parentIndex].parent.encryptionKey =
             invalidOffCurvePoint;
@@ -702,7 +702,7 @@ async function main() {
 
         await rejectKeyPackage(
             async (bundle) => {
-                bundle.keyPackage.initKey = new Uint8Array(65);
+                bundle.keyPackage.initKey = new Uint8Array(HPKE.Npk);
             },
             'init_key invalid',
             'fully signed KeyPackage with an invalid HPKE init_key is rejected',

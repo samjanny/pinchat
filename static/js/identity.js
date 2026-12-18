@@ -5,7 +5,7 @@
  * This prevents MITM attacks during Double Ratchet key rotation.
  *
  * Architecture:
- * 1. Identity Keys (ECDSA P-256, one per room) - Persisted in IndexedDB under
+ * 1. Identity Keys (ECDSA P-384, one per room) - Persisted in IndexedDB under
  *    an entry derived from the room ID, for at most 24h (the longest room
  *    TTL). Re-loaded when the same room is reopened so the peer sees the
  *    same identity across reconnects and tab refreshes (C-04). A different
@@ -13,7 +13,7 @@
  *    message signatures (audit C-F2) does not link rooms. The private side
  *    is non-extractable both on initial creation and after structured-clone
  *    restore from IndexedDB.
- * 2. Ephemeral Keys (ECDH P-256, short-lived) - Rotated during ratcheting
+ * 2. Ephemeral Keys (ECDH P-384, short-lived) - Rotated during ratcheting
  * 3. Identity key authenticates all ephemeral keys via digital signatures
  *
  * Security Guarantee:
@@ -38,16 +38,25 @@
 //
 // One entry per room (audit C-F2). The entry key is a SHA-256 digest of the
 // room ID rather than the ID itself, so the database does not list the rooms
-// this browser opened in plain text. Expired entries are swept whenever an
-// identity is requested, and the single cross-room entry written by earlier
-// releases (IDENTITY_LEGACY_ENTRY_KEY) is deleted and never read.
+// this browser opened in plain text. Expired entries, and entries written by
+// an older schema version, are swept whenever an identity is requested, and
+// the single cross-room entry written by earlier releases
+// (IDENTITY_LEGACY_ENTRY_KEY) is deleted and never read.
 
 const IDENTITY_DB_NAME = 'pinchat_identity_v1';
 const IDENTITY_STORE_NAME = 'keys';
 const IDENTITY_LEGACY_ENTRY_KEY = 'identity';
 const IDENTITY_ROOM_ENTRY_PREFIX = 'room:';
 const IDENTITY_TTL_MS = 24 * 60 * 60 * 1000;  // 24h, the longest room TTL
-const IDENTITY_SCHEMA_VERSION = 1;
+// Version 1 entries hold ECDSA P-256 keypairs (releases up to v0.9.4). They
+// are never loaded: a room opened by this release gets a fresh P-384 keypair
+// that overwrites the old entry.
+const IDENTITY_SCHEMA_VERSION = 2;
+const IDENTITY_CURVE = 'P-384';
+// Raw uncompressed P-384 point: 0x04 || X (48 bytes) || Y (48 bytes).
+const IDENTITY_PUBLIC_KEY_BYTES = 97;
+// ECDSA P-384 is used with SHA-384, the pairing of FIPS 186-5 and CNSA 1.0.
+const IDENTITY_SIGNATURE_HASH = 'SHA-384';
 
 /**
  * IndexedDB entry key for a room's identity: "room:" + hex(SHA-256(roomId)).
@@ -120,7 +129,10 @@ async function _sweepStoredIdentities() {
                 const cursor = req.result;
                 if (!cursor) return;
                 const v = cursor.value;
-                if (!v || typeof v.expiresAt !== 'number' || v.expiresAt < now) {
+                // Entries of another schema version go too: version 1 held
+                // P-256 keypairs, which this release never loads.
+                if (!v || typeof v.expiresAt !== 'number' || v.expiresAt < now
+                    || v.version !== IDENTITY_SCHEMA_VERSION) {
                     cursor.delete();
                 }
                 cursor.continue();
@@ -156,6 +168,9 @@ async function _loadStoredIdentity(entryKey) {
                     || !v.privateKey
                     || !v.publicKey
                     || typeof v.expiresAt !== 'number'
+                    || !v.privateKey.algorithm
+                    || v.privateKey.algorithm.name !== 'ECDSA'
+                    || v.privateKey.algorithm.namedCurve !== IDENTITY_CURVE
                 ) {
                     return resolve(null);
                 }
@@ -239,11 +254,13 @@ class IdentityKeyManager {
         this.storedEntryKey = null;              // IndexedDB entry of this room's identity (null: ephemeral)
 
         // Configuration
-        this.CURVE = 'P-256';  // Same curve for both ECDSA (signing) and ECDH (key agreement)
+        this.CURVE = IDENTITY_CURVE;  // Same curve for both ECDSA (signing) and ECDH (key agreement)
+        this.PUBLIC_KEY_BYTES = IDENTITY_PUBLIC_KEY_BYTES;
+        this.SIGNATURE_HASH = IDENTITY_SIGNATURE_HASH;
     }
 
     /**
-     * Obtain this room's identity keypair (ECDSA P-256).
+     * Obtain this room's identity keypair (ECDSA P-384).
      *
      * C-04: persistence-aware. Tries to load the keypair stored for this
      * room from IndexedDB first; only when none is present (first visit,
@@ -283,7 +300,7 @@ class IdentityKeyManager {
             }
         }
 
-        debugLog('[Identity] No stored identity found - generating fresh ECDSA P-256 keypair...');
+        debugLog('[Identity] No stored identity found - generating fresh ECDSA P-384 keypair...');
 
         // F-02: generate the keypair directly with extractable=false. WebCrypto
         // (W3C §13) sets [[extractable]] per side and for asymmetric ECDSA
@@ -357,7 +374,7 @@ class IdentityKeyManager {
             this.identityKeyPair.publicKey
         );
 
-        debugLog('[Identity] Exported identity public key (65 bytes, uncompressed P-256)');
+        debugLog('[Identity] Exported identity public key (97 bytes, uncompressed P-384)');
         return publicKeyRaw;
     }
 
@@ -401,14 +418,14 @@ class IdentityKeyManager {
      * and validated. No await occurs here, so raw bytes and CryptoKey become
      * visible together in one event-loop turn.
      *
-     * @param {ArrayBuffer|Uint8Array} publicKeyRaw - 65-byte raw P-256 point
+     * @param {ArrayBuffer|Uint8Array} publicKeyRaw - 97-byte raw P-384 point
      * @param {CryptoKey} importedPublicKey - Non-extractable ECDSA verify key
      * @returns {CryptoKey}
      */
     commitPeerIdentityPublicKey(publicKeyRaw, importedPublicKey) {
         const rawBytes = new Uint8Array(publicKeyRaw);
         const algorithm = importedPublicKey && importedPublicKey.algorithm;
-        if (rawBytes.length !== 65 || rawBytes[0] !== 0x04
+        if (rawBytes.length !== this.PUBLIC_KEY_BYTES || rawBytes[0] !== 0x04
             || !importedPublicKey || importedPublicKey.type !== 'public'
             || !algorithm || algorithm.name !== 'ECDSA' || algorithm.namedCurve !== this.CURVE
             || !importedPublicKey.usages.includes('verify')) {
@@ -438,7 +455,7 @@ class IdentityKeyManager {
         const signature = await crypto.subtle.sign(
             {
                 name: 'ECDSA',
-                hash: 'SHA-256'
+                hash: this.SIGNATURE_HASH
             },
             this.identityKeyPair.privateKey,
             data
@@ -469,7 +486,7 @@ class IdentityKeyManager {
         const isValid = await crypto.subtle.verify(
             {
                 name: 'ECDSA',
-                hash: 'SHA-256'
+                hash: this.SIGNATURE_HASH
             },
             this.peerIdentityPublicKey,
             signature,
@@ -522,11 +539,11 @@ class IdentityKeyManager {
      * it carried. It is now bound to the key bytes the code was computed
      * for, and isSASVerified() holds only while the peer presents them.
      *
-     * @param {Uint8Array} peerIdentityRaw - 65-byte raw P-256 identity key
+     * @param {Uint8Array} peerIdentityRaw - 97-byte raw P-384 identity key
      */
     markSASVerified(peerIdentityRaw) {
         if (!(peerIdentityRaw instanceof Uint8Array)
-            || peerIdentityRaw.length !== 65 || peerIdentityRaw[0] !== 0x04) {
+            || peerIdentityRaw.length !== this.PUBLIC_KEY_BYTES || peerIdentityRaw[0] !== 0x04) {
             throw new Error('markSASVerified needs the peer identity key the code was computed for');
         }
         this.verifiedPeerIdentityRaw = new Uint8Array(peerIdentityRaw);

@@ -19,7 +19,7 @@ global.self = global;
 global.MLS = {
     Codec: require(path.join(MLS_DIR, 'codec.js')),
     TreeMath: require(path.join(MLS_DIR, 'tree-math.js')),
-    P256: require(path.join(MLS_DIR, 'p256.js')),
+    P384: require(path.join(MLS_DIR, 'p384.js')),
     CipherSuite: require(path.join(MLS_DIR, 'ciphersuite.js')),
     HPKE: require(path.join(MLS_DIR, 'hpke.js')),
     Signature: require(path.join(MLS_DIR, 'signature.js')),
@@ -1322,7 +1322,12 @@ async function main() {
         && maliciousThirdError?.mlsControlRejected === true,
     'malicious excess Proposal is rejected without evicting earlier ProposalRefs');
 
+    // A KeyPackageRef is a RefHash with the ciphersuite hash (Nh bytes); a
+    // commit_ref is the transport's SHA-256 of the Commit (32 bytes).
     const unrelatedRef = global.MLS.Codec.bytesToBase64Url(
+        new Uint8Array(global.MLS.HPKE.Nh).fill(0x5a),
+    );
+    const unrelatedCommitRef = global.MLS.Codec.bytesToBase64Url(
         new Uint8Array(32).fill(0x5a),
     );
     await exchange.joiner.onRelayEnvelope({
@@ -1337,7 +1342,7 @@ async function main() {
     try {
         await exchange.joiner.onRelayEnvelope({
             ...exchange.commit,
-            commit_ref: unrelatedRef,
+            commit_ref: unrelatedCommitRef,
             sender_id: 'creator-1',
         });
     } catch (err) {
@@ -1387,7 +1392,7 @@ async function main() {
     try {
         await exchange.joiner.onRelayEnvelope({
             ...exchange.welcome,
-            commit_ref: unrelatedRef,
+            commit_ref: unrelatedCommitRef,
             sender_id: 'creator-1',
         });
     } catch (err) {
@@ -3041,7 +3046,7 @@ async function paddedKeyPackage(padBytes) {
     leaf.extensions = [{ extensionType: 0xff00, extensionData: new Uint8Array(padBytes) }];
     leaf.signature = await M.Group.signLeafNodeForKeyPackage(sig.privateKey, leaf);
     const kp = {
-        version: 1, cipherSuite: 2, initKey: init.publicKeyBytes,
+        version: 1, cipherSuite: 7, initKey: init.publicKeyBytes,
         leafNode: leaf, extensions: [], signature: new Uint8Array(0),
     };
     kp.signature = await M.Labeled.signWithLabel(

@@ -13,7 +13,7 @@
  *     signature_key; importing that signature key and verifying must
  *     return true.
  *   - keyPackageRef: RefHash("MLS 1.0 KeyPackage Reference", kp_bytes) is
- *     32 bytes of SHA-256, confirmed non-null and deterministic.
+ *     48 bytes of SHA-384, confirmed non-null and deterministic.
  *
  * GroupContext round-trip is also verified here against the
  * key-schedule.json vectors (5 epochs × cs=2) to ground the new
@@ -54,11 +54,11 @@ function hex(u8) {
 
 async function main() {
     // ---------------------------------------------------------------------
-    // KeyPackage from welcome.json (cipher_suite=2)
+    // KeyPackage from welcome.json (cipher_suite=7)
     // ---------------------------------------------------------------------
     console.log('# KeyPackage - welcome.json cs=2');
     {
-        const v = WELCOME_VECTORS.find((x) => x.cipher_suite === 2);
+        const v = WELCOME_VECTORS.find((x) => x.cipher_suite === 7);
         const wrapped = hexDecode(v.key_package);
 
         const { version, wireFormat, body } = MLSMessage.parseMLSMessage(wrapped);
@@ -74,9 +74,9 @@ async function main() {
 
         const kp = KP.parseKeyPackage(body);
         assert(kp.version === 0x0001, 'KeyPackage.version == mls10');
-        assert(kp.cipherSuite === 0x0002, 'KeyPackage.cipher_suite == 0x0002');
-        assert(kp.initKey.length === 65, 'init_key is 65 bytes (P-256 uncompressed)');
-        assert(kp.leafNode.signatureKey.length === 65, 'leaf.signature_key is 65 bytes');
+        assert(kp.cipherSuite === 0x0007, 'KeyPackage.cipher_suite == 0x0007');
+        assert(kp.initKey.length === 97, 'init_key is 97 bytes (P-384 uncompressed)');
+        assert(kp.leafNode.signatureKey.length === 97, 'leaf.signature_key is 97 bytes');
         assert(kp.extensions.length === 0, 'no top-level extensions in vector');
 
         const round = KP.keyPackageBytes(kp);
@@ -85,13 +85,16 @@ async function main() {
         // Verify SignWithLabel("KeyPackageTBS", tbs).
         const sigPub = await Signature.importPublicKey(kp.leafNode.signatureKey);
         const tbs = KP.keyPackageTbsBytes(kp);
-        const verified = await Labeled.verifyWithLabel(sigPub, 'KeyPackageTBS', tbs, kp.signature);
+        // The IETF signature need not be low-S; the PinChat profile verifies
+        // the low-S representative of the same signature.
+        const verified = await Labeled.verifyWithLabel(
+            sigPub, 'KeyPackageTBS', tbs, Signature.normalizeDerLowS(kp.signature));
         assert(verified === true, 'KeyPackageTBS signature verifies');
 
-        // keyPackageRef is a 32-byte SHA-256 that must be deterministic.
+        // keyPackageRef is a 48-byte SHA-384 RefHash that must be deterministic.
         const ref1 = await KP.keyPackageRef(body);
         const ref2 = await KP.keyPackageRef(body);
-        assert(ref1.length === 32, 'keyPackageRef is 32 bytes');
+        assert(ref1.length === 48, 'keyPackageRef is 48 bytes');
         assert(hex(ref1) === hex(ref2), 'keyPackageRef deterministic');
     }
 
@@ -100,7 +103,7 @@ async function main() {
     // ---------------------------------------------------------------------
     console.log('# GroupContext - key-schedule.json cs=2');
     {
-        const v = KEY_SCHEDULE_VECTORS.find((x) => x.cipher_suite === 2);
+        const v = KEY_SCHEDULE_VECTORS.find((x) => x.cipher_suite === 7);
         for (let i = 0; i < v.epochs.length; i += 1) {
             const bytes = hexDecode(v.epochs[i].group_context);
             const ctx = GroupContext.parseGroupContext(bytes);
@@ -110,7 +113,7 @@ async function main() {
                 `epoch ${i} GroupContext round-trip`
             );
             assert(ctx.version === 0x0001, `epoch ${i} GroupContext.version == mls10`);
-            assert(ctx.cipherSuite === 0x0002, `epoch ${i} GroupContext.cipher_suite == 0x0002`);
+            assert(ctx.cipherSuite === 0x0007, `epoch ${i} GroupContext.cipher_suite == 0x0007`);
         }
     }
 

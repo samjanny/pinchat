@@ -77,13 +77,13 @@ async function warmUp() {
     await aliceIdent.importPeerIdentityPublicKey(bobIdPub);
     await bobIdent.importPeerIdentityPublicKey(aliceIdPub);
 
-    const sharedSecret = new Uint8Array(32);
+    const sharedSecret = new Uint8Array(48);  // P-384 shared x-coordinate
     webcrypto.getRandomValues(sharedSecret);
     const aliceKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey', 'deriveBits']
+        { name: 'ECDH', namedCurve: 'P-384' }, false, ['deriveKey', 'deriveBits']
     );
     const bobKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey', 'deriveBits']
+        { name: 'ECDH', namedCurve: 'P-384' }, false, ['deriveKey', 'deriveBits']
     );
 
     const alice = new DoubleRatchet(aliceIdent);
@@ -173,7 +173,7 @@ function buildInputs(fdp) {
     const vRoll = fdp.consumeIntegralInRange(0, 9);
     const v = vRoll < 8 ? 1 : fdp.consumeIntegralInRange(0, 255);
 
-    // dh: P-256 raw uncompressed export is 65 bytes -> 87 base64url chars.
+    // dh: P-384 raw uncompressed export is 97 bytes -> 130 base64url chars.
     // The fuzzer should mostly produce strings of plausible length to
     // exercise the verify path; occasionally weird lengths to exercise
     // parse/reject branches.
@@ -181,7 +181,7 @@ function buildInputs(fdp) {
     const dhBytes = fdp.consumeBytes(dhLen);
     const dh = toB64u(dhBytes);
 
-    // sig: ECDSA P-256 raw is 64 bytes -> 86 base64url chars.
+    // sig: ECDSA P-384 raw is 96 bytes -> 128 base64url chars.
     const sigLen = fdp.consumeIntegralInRange(0, 200);
     const sigBytes = fdp.consumeBytes(sigLen);
     const sig = toB64u(sigBytes);

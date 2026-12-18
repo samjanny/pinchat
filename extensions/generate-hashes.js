@@ -55,7 +55,7 @@ const JS_CSS_FILES = [
   // Listed in load order for readability - hashing itself is order-insensitive.
   '/static/js/mls/codec.js',
   '/static/js/mls/tree-math.js',
-  '/static/js/mls/p256.js',
+  '/static/js/mls/p384.js',
   '/static/js/mls/ciphersuite.js',
   '/static/js/mls/hpke.js',
   '/static/js/mls/signature.js',

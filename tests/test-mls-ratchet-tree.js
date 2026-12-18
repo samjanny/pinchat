@@ -3,7 +3,7 @@
 /**
  * Cross-check ratchet-tree.js against the IETF vectors:
  *
- *   - tree-validation.json `resolutions` for cipher_suite = 2. Each vector
+ *   - tree-validation.json `resolutions` for cipher_suite = 7. Each vector
  *     entry has a per-node `resolutions[i]` array of node indexes. We
  *     parse + pad the tree and compare.
  *   - tree-operations.json: one Add, Update or Remove proposal applied to
@@ -52,8 +52,11 @@ async function treeOperations() {
         const before = RatchetTree.fromWireNodes(
             Nodes.parseRatchetTree(hexDecode(v.tree_before)),
         );
-        assert(hex(await TreeHash.hashRoot(before)) === v.tree_hash_before,
-            `tree-operations ${i}: tree_hash_before`);
+        // tree_hash_before / tree_hash_after are not compared: these
+        // vectors exist for ciphersuite 1 only, whose tree hash is SHA-256,
+        // while the library hashes with SHA-384. The tree bytes below do not
+        // depend on the hash, and the SHA-384 tree hash is pinned by the
+        // ciphersuite 7 vectors of tree-validation.json (test-mls-tree-hash).
         const decoder = new Codec.Decoder(hexDecode(v.proposal));
         const proposal = Proposal.readProposal(decoder);
         assert(decoder.remaining() === 0, `tree-operations ${i}: proposal fully parsed`);
@@ -73,8 +76,6 @@ async function treeOperations() {
         }
         assert(hex(Nodes.ratchetTreeBytes(after)) === v.tree_after,
             `tree-operations ${i}: tree_after bytes (${proposal.proposalType})`);
-        assert(hex(await TreeHash.hashRoot(after)) === v.tree_hash_after,
-            `tree-operations ${i}: tree_hash_after`);
         assert(hex(Nodes.ratchetTreeBytes(before)) === v.tree_before,
             `tree-operations ${i}: input tree is not mutated`);
     }
@@ -96,11 +97,11 @@ async function treeOperations() {
 
 async function main() {
     await treeOperations();
-    const cs2 = VECTORS.filter((v) => v.cipher_suite === 2);
-    console.log(`# ratchet-tree resolutions - cipher_suite=2 (${cs2.length} trees)`);
+    const cs7 = VECTORS.filter((v) => v.cipher_suite === 7);
+    console.log(`# ratchet-tree resolutions - cipher_suite=7 (${cs7.length} trees)`);
 
-    for (let i = 0; i < cs2.length; i += 1) {
-        const v = cs2[i];
+    for (let i = 0; i < cs7.length; i += 1) {
+        const v = cs7[i];
         const parsed = Nodes.parseRatchetTree(hexDecode(v.tree));
         const tree = Nodes.padRatchetTree(parsed, v.resolutions.length);
 

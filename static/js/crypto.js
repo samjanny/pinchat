@@ -843,7 +843,7 @@ class CryptoManager {
      * for initial state. This is required for automatic ratchet on receive.
      *
      * @param {Object} identityManager - IdentityKeyManager instance for signing
-     * @param {Uint8Array} sessionKeyMaterial - 32-byte raw key from ECDH shared secret
+     * @param {Uint8Array} sessionKeyMaterial - 48-byte shared secret of the P-384 handshake ECDH
      * @param {boolean} isInitiator - Whether this party initiated the handshake
      * @param {CryptoKeyPair} myKeypair - Our ECDH keypair from handshake
      * @param {CryptoKey} theirPublicKey - Peer's ECDH public key from handshake
@@ -852,8 +852,10 @@ class CryptoManager {
         debugLog('[CRYPTO] Initializing Double Ratchet for Post-Compromise Security...');
         debugLog(`[CRYPTO] Role: ${isInitiator ? 'Initiator' : 'Responder'}`);
 
-        if (!(sessionKeyMaterial instanceof Uint8Array) || sessionKeyMaterial.length !== 32) {
-            throw new Error('Session key material must be 32 bytes');
+        // The x-coordinate of the P-384 shared point. The Double Ratchet
+        // turns it into 32-byte root and chain keys with HKDF-SHA256.
+        if (!(sessionKeyMaterial instanceof Uint8Array) || sessionKeyMaterial.length !== 48) {
+            throw new Error('Session key material must be 48 bytes');
         }
 
         if (!identityManager) {

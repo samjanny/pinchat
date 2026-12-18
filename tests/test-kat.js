@@ -17,12 +17,12 @@
  *   2. Initial chain labels   - initiator vs responder receive/send chains
  *   3. Chain ratchet step     - CK_n+1 = HMAC-SHA256(CK_n, "ChainRatchet")
  *   4. Canonical DH header    - tag || u16_be(len) || dh || u32_be(rc)
- *   5. Handshake v2 transcript - fixed canonical bytes, pinned digest
- *   6. SAS v4                 - fixed P-256 public inputs + pinned 96-bit output
+ *   5. Handshake v3 transcript - fixed canonical bytes, pinned digest
+ *   6. SAS v5                 - fixed P-384 public inputs + pinned 96-bit output
  *
  * OUT OF SCOPE on purpose:
  *   - Anything that needs a randomly-generated ECDH/ECDSA private keypair.
- *     SAS v4 needs only public points, so its KAT imports fixed, valid P-256
+ *     SAS v5 needs only public points, so its KAT imports fixed, valid P-384
  *     public encodings without ever importing private material.
  *   - Anything that needs to peek inside an AES-GCM `CryptoKey` (those are
  *     intentionally non-extractable from JS).
@@ -213,16 +213,16 @@ async function testChainRatchetStep() {
     pass('chain ratchet CK_1 and CK_5 match HMAC-SHA256(prev, "ChainRatchet") reference');
 }
 
-// ── KAT 6: SAS v4 (HKDF-SHA256, 96 bits, dual-key transcript-bound) ──────
+// ── KAT 6: SAS v5 (HKDF-SHA256, 96 bits, dual-key transcript-bound) ──────
 
-async function testSasV4() {
-    // SAS v4 derivation per static/js/ecdh.js#generateSAS (handshake v2 key
-    // separation):
+async function testSasV5() {
+    // SAS v5 derivation per static/js/ecdh.js#generateSAS (the v4 derivation
+    // over the P-384 keys of handshake v3, under v5 labels):
     //   IKM        = sorted(IK_A_raw || IK_B_raw)
-    //   salt       = roomId || "pinchat-sas-v4"
+    //   salt       = roomId || "pinchat-sas-v5"
     //   BLOCK_x    = handshakePub_x || ratchetPub_x      (both live ECDH keys)
     //   transcript = SHA-256( sorted(BLOCK_A, BLOCK_B) )
-    //   info       = "SAS-display-v4" || transcript
+    //   info       = "SAS-display-v5" || transcript
     //   bits       = 96  (12 bytes, 16 emoji × 6 bits)
     //
     // The test pins:
@@ -230,28 +230,28 @@ async function testSasV4() {
     //   (b) stability for a fixed transcript,
     //   (c) symmetry - Alice and Bob compute the same SAS,
     //   (d) transcript sensitivity - changing EITHER the handshake OR the
-    //       ratchet key on either side changes the SAS (proves v4 binds both).
+    //       ratchet key on either side changes the SAS (proves v5 binds both).
 
-    // Fixed valid uncompressed P-256 points [1]G through [7]G. Only public
+    // Fixed valid uncompressed P-384 points [1]G through [7]G. Only public
     // material is imported; private-key extractability is tested elsewhere.
     // Keeping the raw inputs and final output pinned makes this a real KAT,
     // not merely a differential test over fresh random keys.
     const fixedPublicHex = [
-        '046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5',
-        '047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1',
-        '045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032',
-        '04e2534a3532d08fbba02dde659ee62bd0031fe2db785596ef509302446b030852e0f1575a4c633cc719dfee5fda862d764efc96c3f30ee0055c42c23f184ed8c6',
-        '0451590b7a515140d2d784c85608668fdfef8c82fd1f5be52421554a0dc3d033ede0c17da8904a727d8ae1bf36bf8a79260d012f00d4d80888d1d0bb44fda16da4',
-        '04b01a172a76a4602c92d3242cb897dde3024c740debb215b4c6b0aae93c2291a9e85c10743237dad56fec0e2dfba703791c00f7701c7e16bdfd7c48538fc77fe2',
-        '048e533b6fa0bf7b4625bb30667c01fb607ef9f8b8a80fef5b300628703187b2a373eb1dbde03318366d069f83a6f5900053c73633cb041b21c55e1a86c1f400b4',
+        '04aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f',
+        '0408d999057ba3d2d969260045c55b97f089025959a6f434d651d207d19fb96e9e4fe0e86ebe0e64f85b96a9c75295df618e80f1fa5b1b3cedb7bfe8dffd6dba74b275d875bc6cc43e904e505f256ab4255ffd43e94d39e22d61501e700a940e80',
+        '04077a41d4606ffa1464793c7e5fdc7d98cb9d3910202dcd06bea4f240d3566da6b408bbae5026580d02d7e5c70500c831c995f7ca0b0c42837d0bbe9602a9fc998520b41c85115aa5f7684c0edc111eacc24abd6be4b5d298b65f28600a2f1df1',
+        '04138251cd52ac9298c1c8aad977321deb97e709bd0b4ca0aca55dc8ad51dcfc9d1589a1597e3a5120e1efd631c63e1835cacae29869a62e1631e8a28181ab56616dc45d918abc09f3ab0e63cf792aa4dced7387be37bba569549f1c02b270ed67',
+        '0411de24a2c251c777573cac5ea025e467f208e51dbff98fc54f6661cbe56583b037882f4a1ca297e60abcdbc3836d84bc8fa696c77440f92d0f5837e90a00e7c5284b447754d5dee88c986533b6901aeb3177686d0ae8fb33184414abe6c1713a',
+        '04627be1acd064d2b2226fe0d26f2d15d3c33ebcbb7f0f5da51cbd41f26257383021317d7202ff30e50937f0854e35c5df09766a4cb3f8b1c21be6dda6c14f1575b2c95352644f774c99864f613715441604c45b8d84e165311733a408d3f0f934',
+        '04283c1d7365ce4788f29f8ebf234edffead6fe997fbea5ffa2d58cc9dfa7b1c508b05526f55b9ebb2040f05b48fb6d0e19475c99061e41b88ba52efdb8c1690471a61d867ed799729d9c92cd01dbd225630d84ede32a78f9e64664cdac512ef8c',
     ];
     const fixed = fixedPublicHex.map((v) => new Uint8Array(Buffer.from(v, 'hex')));
     const [ikA, ikB, hsA, rtA, hsB, rtB, alternateRaw] = fixed;
     const importIdentity = (raw) => webcrypto.subtle.importKey(
-        'raw', raw, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify'],
+        'raw', raw, { name: 'ECDSA', namedCurve: 'P-384' }, true, ['verify'],
     );
     const importEcdh = (raw) => webcrypto.subtle.importKey(
-        'raw', raw, { name: 'ECDH', namedCurve: 'P-256' }, true, [],
+        'raw', raw, { name: 'ECDH', namedCurve: 'P-384' }, true, [],
     );
     const kpA = { publicKey: await importIdentity(ikA) };
     const kpB = { publicKey: await importIdentity(ikB) };
@@ -284,17 +284,17 @@ async function testSasV4() {
         const transcriptInput = Buffer.concat([Buffer.from(blocks[0]), Buffer.from(blocks[1])]);
         const transcript = createHash('sha256').update(transcriptInput).digest();
 
-        const salt = Buffer.concat([Buffer.from(roomId, 'utf8'), Buffer.from('pinchat-sas-v4', 'utf8')]);
-        const info = Buffer.concat([Buffer.from('SAS-display-v4', 'utf8'), transcript]);
+        const salt = Buffer.concat([Buffer.from(roomId, 'utf8'), Buffer.from('pinchat-sas-v5', 'utf8')]);
+        const info = Buffer.concat([Buffer.from('SAS-display-v5', 'utf8'), transcript]);
         return new Uint8Array(hkdfSync('sha256', ikm, salt, info, 12)); // 12 bytes = 96 bits
     }
 
     const expectedSasBytes = referenceSasBytes(ikA, ikB, hsA, rtA, hsB, rtB);
-    const pinnedSasHex = 'ddecf96d49efde6010c14fca';
+    const pinnedSasHex = '32c6413c9d59a8b34d48c561';
     assert.strictEqual(
         hex(expectedSasBytes),
         pinnedSasHex,
-        'independent SAS v4 reference drifted from the frozen protocol vector',
+        'independent SAS v5 reference drifted from the frozen protocol vector',
     );
 
     // Production path: stub the identity manager AND the dual ECDH ephemeral
@@ -335,7 +335,7 @@ async function testSasV4() {
     assert.strictEqual(sasAlice.hex, sasBob.hex, 'Alice and Bob must compute the same SAS hex');
 
     // (d) Transcript sensitivity: changing EITHER key on the peer side changes
-    // the SAS. Both are asserted so v4 provably binds both ephemeral keys.
+    // the SAS. Both are asserted so v5 provably binds both ephemeral keys.
     const sasDifferentRatchet = await sasFromPerspective(kpA.publicKey, ikB, hsKpA.publicKey, rtKpA.publicKey, hsKpB.publicKey, alternateKp.publicKey);
     assert.notStrictEqual(sasAlice.hex, sasDifferentRatchet.hex, 'SAS must change when a ratchet key changes');
     const sasDifferentHandshake = await sasFromPerspective(kpA.publicKey, ikB, hsKpA.publicKey, rtKpA.publicKey, alternateKp.publicKey, rtKpB.publicKey);
@@ -343,21 +343,21 @@ async function testSasV4() {
 
     // (e) Shape sanity.
     assert.strictEqual(sasAlice.bits, 96, 'SAS must be 96 bits');
-    assert.strictEqual(sasAlice.version, 4, 'SAS object must declare version 4');
+    assert.strictEqual(sasAlice.version, 5, 'SAS object must declare version 5');
     assert.strictEqual(
         Array.from(sasAlice.emoji).length,
         16,
         `SAS emoji must be 16 emoji; got ${Array.from(sasAlice.emoji).length}`
     );
 
-    pass('SAS v4 - fixed KAT ddecf96d49efde6010c14fca, symmetric, sensitive to BOTH key families, 16 emoji');
+    pass('SAS v5 - fixed KAT 32c6413c9d59a8b34d48c561, symmetric, sensitive to BOTH key families, 16 emoji');
 }
 
 // ── KAT 4: canonical DH-header bytes ────────────────────────────────────
 
 async function testCanonicalDhHeaderBytes() {
     // Production layout (see DoubleRatchet._buildCanonicalBytes):
-    //   "pinchat-drheader-v2" || u16_be(len(dh_raw)) || dh_raw ||
+    //   "pinchat-drheader-v3" || u16_be(len(dh_raw)) || dh_raw ||
     //   u32_be(pn) || u32_be(n) || u32_be(rc)
     //
     // We construct this by hand, byte by byte, and assert against the
@@ -365,8 +365,8 @@ async function testCanonicalDhHeaderBytes() {
     // off-by-one length will all fail here.
     const dr = new DoubleRatchet(null);
 
-    // Fixed dh = 65 bytes of 0x42 (mimics uncompressed P-256 point shape).
-    const dh = new Uint8Array(65).fill(0x42);
+    // Fixed dh = 97 bytes of 0x42 (mimics uncompressed P-384 point shape).
+    const dh = new Uint8Array(97).fill(0x42);
     const pn = 0x05060708;
     const n = 0x090a0b0c;
     const rc = 0x01020304;
@@ -374,9 +374,9 @@ async function testCanonicalDhHeaderBytes() {
     const actual = dr._buildCanonicalBytes(dh, pn, n, rc);
 
     // Hand-built reference.
-    const tag = Buffer.from('pinchat-drheader-v2', 'utf8');
+    const tag = Buffer.from('pinchat-drheader-v3', 'utf8');
     const lenBuf = Buffer.alloc(2);
-    lenBuf.writeUInt16BE(65, 0);
+    lenBuf.writeUInt16BE(97, 0);
     const pnBuf = Buffer.alloc(4);
     pnBuf.writeUInt32BE(pn, 0);
     const nBuf = Buffer.alloc(4);
@@ -397,14 +397,14 @@ async function testCanonicalDhHeaderBytes() {
     );
 
     // Also check the tag value didn't drift (a one-byte off-tag would be
-    // invisible in functional round-trip tests until v1↔v2 interop).
+    // invisible in functional round-trip tests until two versions meet).
     const tagPrefix = Buffer.from(actual.slice(0, tag.length));
-    assert.strictEqual(tagPrefix.toString('utf8'), 'pinchat-drheader-v2', 'canonical tag must be "pinchat-drheader-v2"');
+    assert.strictEqual(tagPrefix.toString('utf8'), 'pinchat-drheader-v3', 'canonical tag must be "pinchat-drheader-v3"');
 
     pass('canonical DH-header bytes byte-exact + tag string pinned');
 }
 
-// ── KAT 5: canonical handshake-v2 transcript ────────────────────────────
+// ── KAT 5: canonical handshake-v3 transcript ────────────────────────────
 
 async function testCanonicalHandshakeTranscript() {
     const ecdh = new ECDHKeyExchange(null, null);
@@ -413,11 +413,11 @@ async function testCanonicalHandshakeTranscript() {
     const timestamp = 1700000000123;
     const nonce = range(16);
     const handshakeRaw = new Uint8Array(Buffer.from(
-        '045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032',
+        '04077a41d4606ffa1464793c7e5fdc7d98cb9d3910202dcd06bea4f240d3566da6b408bbae5026580d02d7e5c70500c831c995f7ca0b0c42837d0bbe9602a9fc998520b41c85115aa5f7684c0edc111eacc24abd6be4b5d298b65f28600a2f1df1',
         'hex',
     ));
     const ratchetRaw = new Uint8Array(Buffer.from(
-        '04e2534a3532d08fbba02dde659ee62bd0031fe2db785596ef509302446b030852e0f1575a4c633cc719dfee5fda862d764efc96c3f30ee0055c42c23f184ed8c6',
+        '04138251cd52ac9298c1c8aad977321deb97e709bd0b4ca0aca55dc8ad51dcfc9d1589a1597e3a5120e1efd631c63e1835cacae29869a62e1631e8a28181ab56616dc45d918abc09f3ab0e63cf792aa4dced7387be37bba569549f1c02b270ed67',
         'hex',
     ));
     const actual = ecdh._buildHandshakeTranscript(
@@ -432,7 +432,7 @@ async function testCanonicalHandshakeTranscript() {
         return Buffer.concat([prefix, body]);
     };
     const expected = Buffer.concat([
-        Buffer.from('pinchat-handshake-v2', 'utf8'),
+        Buffer.from('pinchat-handshake-v3', 'utf8'),
         lp(Buffer.from(roomId, 'utf8')),
         lp(Buffer.from(senderId, 'utf8')),
         lp(Buffer.from(String(timestamp), 'utf8')),
@@ -441,13 +441,13 @@ async function testCanonicalHandshakeTranscript() {
         lp(ratchetRaw),
     ]);
     assert.strictEqual(hex(actual), expected.toString('hex'),
-        'canonical handshake-v2 transcript bytes mismatch');
+        'canonical handshake-v3 transcript bytes mismatch');
     assert.strictEqual(
         createHash('sha256').update(actual).digest('hex'),
-        '4abe7a45b48f2e8b248b318c20aa950d6461dd797436a3fd71a84e25a54a98c8',
-        'canonical handshake-v2 transcript digest drifted',
+        'd3f76422a151a9e9ad9da658dd77034e965c2f4e295873ebacfa212a6c35e27a',
+        'canonical handshake-v3 transcript digest drifted',
     );
-    pass('canonical handshake-v2 transcript byte-exact + SHA-256 digest pinned');
+    pass('canonical handshake-v3 transcript byte-exact + SHA-256 digest pinned');
 }
 
 // ── runner ──────────────────────────────────────────────────────────────
@@ -460,7 +460,7 @@ async function testCanonicalHandshakeTranscript() {
         await testChainRatchetStep();
         await testCanonicalDhHeaderBytes();
         await testCanonicalHandshakeTranscript();
-        await testSasV4();
+        await testSasV5();
         console.log('');
         console.log('All KAT suites PASSED.');
         process.exit(0);

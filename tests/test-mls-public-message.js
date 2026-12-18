@@ -84,7 +84,7 @@ async function verifyOne(v, label, wrappedHex) {
     // Construct the GroupContext the sender would have signed / MAC'd over.
     const groupContextStruct = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         groupId: hexDecode(v.group_id),
         epoch: BigInt(v.epoch),
         treeHash: hexDecode(v.tree_hash),
@@ -143,7 +143,7 @@ async function verifyOne(v, label, wrappedHex) {
 }
 
 async function main() {
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
 
     await verifyOne(v, 'proposal_pub', v.proposal_pub);
     await verifyOne(v, 'commit_pub', v.commit_pub);

@@ -74,7 +74,11 @@ class DoubleRatchet {
         this.maxCounterSeen = -1;
 
         // Configuration
-        this.CURVE = 'P-256';
+        // P-384 since handshake v3 (P-256 up to v0.9.4): 97-byte raw public
+        // keys, 48-byte shared secrets, 96-byte identity signatures.
+        this.CURVE = 'P-384';
+        this.SHARED_SECRET_BITS = 384;
+        this.SHARED_SECRET_BYTES = 48;
 
         // C-01: serialize all ratchet state mutations through an internal
         // promise mutex. encryptMessage and decryptMessage mutate
@@ -130,7 +134,7 @@ class DoubleRatchet {
      * @returns {Uint8Array}
      */
     _buildCanonicalBytes(dhRaw, pn, n, rc) {
-        const tag = new TextEncoder().encode('pinchat-drheader-v2');
+        const tag = new TextEncoder().encode('pinchat-drheader-v3');
         const dhBytes = dhRaw instanceof Uint8Array ? dhRaw : new Uint8Array(dhRaw);
         const out = new Uint8Array(tag.length + 2 + dhBytes.byteLength + 12);
         out.set(tag, 0);
@@ -170,14 +174,15 @@ class DoubleRatchet {
      * IMPORTANT: Responder's DHr starts as null so the first received message
      * triggers a DH ratchet. This is how Signal Protocol works.
      *
-     * @param {Uint8Array} sharedSecret - 32-byte shared secret from initial ECDH
+     * @param {Uint8Array} sharedSecret - 48-byte shared secret from the initial P-384 ECDH
      * @param {boolean} isInitiator - Whether we initiated the handshake
      * @param {CryptoKeyPair} myKeypair - Our ECDH keypair from handshake
      * @param {CryptoKey} theirPublicKey - Peer's ECDH public key from handshake
      */
     async initialize(sharedSecret, isInitiator, myKeypair = null, theirPublicKey = null) {
-        if (!(sharedSecret instanceof Uint8Array) || sharedSecret.length !== 32) {
-            throw new Error('Shared secret must be 32 bytes');
+        if (!(sharedSecret instanceof Uint8Array)
+            || sharedSecret.length !== this.SHARED_SECRET_BYTES) {
+            throw new Error(`Shared secret must be ${this.SHARED_SECRET_BYTES} bytes`);
         }
 
         this.isInitiator = isInitiator;
@@ -803,7 +808,7 @@ class DoubleRatchet {
         const dhOutput1 = await crypto.subtle.deriveBits(
             { name: 'ECDH', public: newDHr },
             this.DHs.privateKey,
-            256
+            this.SHARED_SECRET_BITS
         );
 
         // Derive new root key and receiving chain key
@@ -830,7 +835,7 @@ class DoubleRatchet {
         const dhOutput2 = await crypto.subtle.deriveBits(
             { name: 'ECDH', public: newDHr },
             this.DHs.privateKey,
-            256
+            this.SHARED_SECRET_BITS
         );
 
         // Derive new root key and sending chain key
@@ -904,7 +909,7 @@ class DoubleRatchet {
         const dhOutput = await crypto.subtle.deriveBits(
             { name: 'ECDH', public: this.DHr },
             this.DHs.privateKey,
-            256
+            this.SHARED_SECRET_BITS
         );
 
         const dhBytes = new Uint8Array(dhOutput);

@@ -21,7 +21,7 @@
  *
  * State
  * -----
- *   cipherSuite         : locked to 0x0002
+ *   cipherSuite         : locked to 0x0007
  *   groupId             : opaque<V>
  *   epoch               : uint64
  *   ratchetTree         : padded array<optional<Node>>  (nodeWidth(nLeaves))
@@ -100,9 +100,14 @@
     'use strict';
 
     const PROTOCOL_VERSION = 0x0001;
-    const CIPHERSUITE = 0x0002;
+    const CIPHERSUITE = 0x0007;
     const CREATOR_LEAF_INDEX = 0;
     const BOOTSTRAP_PIN_BYTES = 32;
+    // The invite-link PSK is 32 bytes whatever the ciphersuite hash is. It
+    // enters the key schedule as psk_secret, which HKDF-Extract takes as
+    // input keying material of any length; a group without one uses the
+    // RFC 9420 default of Nh zero bytes.
+    const INVITE_PSK_BYTES = 32;
     // PinChat's creator-centric group profile and relay admission layer are
     // both intentionally capped at 20 members. Enforce the same bound inside
     // the cryptographic state machine so a modified creator cannot hand an
@@ -907,8 +912,8 @@
             const psk = pskSecret
                 ? Uint8Array.from(pskSecret)
                 : new Uint8Array(HPKE.Nh);
-            if (psk.length !== HPKE.Nh) {
-                throw new Error(`group: pskSecret must be ${HPKE.Nh} bytes (got ${psk.length})`);
+            if (pskSecret && psk.length !== INVITE_PSK_BYTES) {
+                throw new Error(`group: pskSecret must be ${INVITE_PSK_BYTES} bytes (got ${psk.length})`);
             }
 
             const state = {
@@ -3235,8 +3240,8 @@
         let parentKeyPairsForCleanup = null;
         let installed = false;
         try {
-        if (psk.length !== HPKE.Nh) {
-            throw new Error(`group.join: pskSecret must be ${HPKE.Nh} bytes (got ${psk.length})`);
+        if (pskSecret && psk.length !== INVITE_PSK_BYTES) {
+            throw new Error(`group.join: pskSecret must be ${INVITE_PSK_BYTES} bytes (got ${psk.length})`);
         }
         if (!(expectedGroupId instanceof Uint8Array)
             || expectedGroupId.length !== BOOTSTRAP_PIN_BYTES) {
@@ -3699,7 +3704,7 @@
      * with source = KEY_PACKAGE, so the TBS is just the LeafNode bytes)
      * and the outer KeyPackageTBS. Both use the leaf's signature_key -
      * our credential model identifies a member by their signature key,
-     * so a forgery would have to forge ECDSA-P-256.
+     * so a forgery would have to forge ECDSA-P-384.
      *
      * `admission` is true only where the creator admits a joiner; it adds
      * the clock check of the Lifetime (validateKeyPackageLifetimeProfile).
@@ -4482,7 +4487,7 @@
             }
         }
 
-        // P-256 is used for both HPKE and signatures in this ciphersuite;
+        // P-384 is used for both HPKE and signatures in this ciphersuite;
         // reusing one public key across the two roles violates the ratchet
         // tree key-pair uniqueness invariant (RFC §16.7).
         for (const [key, leafIndex] of signatureKeys) {

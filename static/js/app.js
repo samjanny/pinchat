@@ -195,6 +195,9 @@ document.addEventListener('alpine:init', () => {
         sasCodeChanged: false,
         sasCopied: false,           // For copy button feedback
         pendingECDHKey: null,
+        // Set once the person has been told that the peer speaks another
+        // handshake version (see handleECDHPublicKey).
+        handshakeVersionNoticeShown: false,
 
         // Encrypted application frames received before the user makes an
         // explicit SAS decision. Keeping ciphertext (rather than decrypted
@@ -2260,7 +2263,7 @@ document.addEventListener('alpine:init', () => {
                     throw new Error('Invalid ECDH message format: payload is not valid JSON');
                 }
 
-                // Extract context from parsed payload (handshake v2 envelope).
+                // Extract context from parsed payload (handshake envelope).
                 // Identity key + signature are now INSIDE the encrypted envelope,
                 // not on the wire (header signatures still reveal the identity
                 // key within the room; it is per room, see identity.js).
@@ -2271,9 +2274,25 @@ document.addEventListener('alpine:init', () => {
                     throw new Error('Invalid ECDH message format: missing version, encryptedEnvelope, timestamp, or nonce');
                 }
 
-                // Decrypt+authenticate the v2 envelope: AAD binding, transcript
+                // A peer on another release cannot complete the handshake:
+                // there is no fallback between versions (v2, up to v0.9.4, is
+                // P-256, which this release refuses). decryptPublicKey rejects
+                // it below; say why first, once, because nothing else on
+                // screen explains a room that never becomes secure. The
+                // version field is not authenticated, so this only words a
+                // refusal that happens either way.
+                const ownVersion = this.ecdhManager.HANDSHAKE_VERSION;
+                if (Number.isInteger(version) && version !== ownVersion
+                    && !this.handshakeVersionNoticeShown) {
+                    this.handshakeVersionNoticeShown = true;
+                    this.addSystemMessage(version < ownVersion
+                        ? '⚠️ The other participant is on an older version of PinChat. Ask them to reload the page.'
+                        : '⚠️ This page is an older version of PinChat than the other participant\'s. Reload it.');
+                }
+
+                // Decrypt+authenticate the envelope: AAD binding, transcript
                 // signature over both ephemeral keys, and peer identity import.
-                // Fails closed on any non-v2 (legacy) peer.
+                // Fails closed on a peer of any other handshake version.
                 await this.ecdhManager.decryptPublicKey(
                     encryptedEnvelope,
                     this.roomId,        // Expected room ID

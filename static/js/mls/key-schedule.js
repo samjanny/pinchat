@@ -55,6 +55,7 @@
     const enc = new TextEncoder();
     const MLS_LABEL_PREFIX = 'MLS 1.0 ';
     const Nh = HPKE.Nh;
+    const INVITE_PSK_BYTES = 32;
 
     /**
      * Serialize a KDFLabel struct:
@@ -96,7 +97,12 @@
     async function deriveEpoch({ initSecretPrev, commitSecret, pskSecret, groupContext }) {
         if (initSecretPrev.length !== Nh) throw new Error('key-schedule: initSecretPrev wrong length');
         if (commitSecret.length !== Nh) throw new Error('key-schedule: commitSecret wrong length');
-        if (pskSecret.length !== Nh) throw new Error('key-schedule: pskSecret wrong length');
+        // psk_secret is the RFC 9420 default of Nh zero bytes, or PinChat's
+        // 32-byte invite-link PSK. HKDF-Extract takes it as input keying
+        // material, so the two widths need not agree.
+        if (pskSecret.length !== Nh && pskSecret.length !== INVITE_PSK_BYTES) {
+            throw new Error('key-schedule: pskSecret wrong length');
+        }
         if (!(groupContext instanceof Uint8Array)) throw new Error('key-schedule: groupContext must be Uint8Array');
 
         let joinerExtract = null;
@@ -180,8 +186,8 @@
      *       length)
      *
      * We leave the `Hash(context)` to the caller since we don't export
-     * SHA-256 as a separate helper - HPKE.hkdfExtract with a zero-key
-     * achieves the same effect, or the caller can use SubtleCrypto.digest.
+     * the hash from this module: Labeled.hash is the ciphersuite hash
+     * (SHA-384).
      */
     async function mlsExporter(exporterSecret, label, contextHash, length) {
         const derived = await deriveSecret(exporterSecret, label);

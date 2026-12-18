@@ -1,14 +1,14 @@
 /**
- * PinChat MLS - ECDSA P-256 + SHA-256 signature primitives.
+ * PinChat MLS - ECDSA P-384 + SHA-384 signature primitives.
  *
- * Ciphersuite 0x0002 specifies `ecdsa_secp256r1_sha256` as the signature
+ * Ciphersuite 0x0007 specifies `ecdsa_secp384r1_sha384` as the signature
  * scheme, with signatures serialized in the TLS 1.3 way - i.e. DER-encoded
  * ECDSA signatures (RFC 8446 §4.2.3 + ASN.1 DER). WebCrypto's `subtle.sign` / `verify`
  * for ECDSA use raw IEEE P1363 r||s instead, so we convert between the
  * two at the module boundary:
  *
  *   WebCrypto raw r||s   <->  DER SEQUENCE { INTEGER r, INTEGER s }
- *       (32+32=64 bytes)      (variable: ~70-72 bytes for P-256)
+ *       (48+48=96 bytes)      (variable: ~102-104 bytes for P-384)
  *
  * PinChat additionally profiles ECDSA signatures to low-S. Standard ECDSA
  * accepts both (r, s) and (r, n-s), but signature bytes are included in MLS
@@ -17,7 +17,7 @@
  * PinChat profile restriction, not a requirement imposed by RFC 9420.
  *
  * The raw-key helpers below accept an uncompressed public point
- * (65 bytes, 0x04||X||Y) and a private scalar (32 bytes). WebCrypto only
+ * (97 bytes, 0x04||X||Y) and a private scalar (48 bytes). WebCrypto only
  * imports EC private keys in JWK or PKCS#8 form, so we assemble the JWK
  * ourselves using base64url-encoded X, Y, and d.
  */
@@ -40,51 +40,57 @@
         return webcrypto.subtle;
     }
 
-    const COORD_LEN = 32;      // P-256 coordinate / scalar length
-    const RAW_SIG_LEN = 64;    // raw ECDSA r||s length
-    // NIST P-256 subgroup order (RFC 6979 Appendix A.2.5).
-    const P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-    const P256_HALF_ORDER = P256_ORDER >> 1n;
+    const CURVE = 'P-384';
+    const HASH = 'SHA-384';
+    const COORD_LEN = 48;                  // P-384 coordinate / scalar length
+    const RAW_SIG_LEN = 2 * COORD_LEN;     // raw ECDSA r||s length (96)
+    const PUBLIC_KEY_LEN = 1 + 2 * COORD_LEN;   // 0x04 || X || Y (97)
+    // Longest DER ECDSA-Sig-Value: SEQUENCE header (2) plus two INTEGERs of
+    // header (2), sign octet (1) and COORD_LEN magnitude bytes each (104).
+    const MAX_DER_SIG_LEN = 2 + 2 * (2 + 1 + COORD_LEN);
+    // NIST P-384 subgroup order (RFC 6979 Appendix A.2.6).
+    const CURVE_ORDER = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
+    const CURVE_HALF_ORDER = CURVE_ORDER >> 1n;
 
     // --- Key import / generation -------------------------------------------
 
     async function generateKeyPair() {
         const kp = await getSubtle().generateKey(
-            { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']
+            { name: 'ECDSA', namedCurve: CURVE }, false, ['sign', 'verify']
         );
         const rawPub = new Uint8Array(await getSubtle().exportKey('raw', kp.publicKey));
         return { privateKey: kp.privateKey, publicKey: kp.publicKey, publicKeyBytes: rawPub };
     }
 
-    /** Import an ECDSA P-256 public key from the 65-byte uncompressed form. */
+    /** Import an ECDSA P-384 public key from the 97-byte uncompressed form. */
     async function importPublicKey(rawPubBytes) {
-        if (!(rawPubBytes instanceof Uint8Array) || rawPubBytes.length !== 65 || rawPubBytes[0] !== 0x04) {
-            throw new Error('signature: invalid ECDSA P-256 uncompressed public key');
+        if (!(rawPubBytes instanceof Uint8Array) || rawPubBytes.length !== PUBLIC_KEY_LEN || rawPubBytes[0] !== 0x04) {
+            throw new Error('signature: invalid ECDSA P-384 uncompressed public key');
         }
         return getSubtle().importKey(
-            'raw', rawPubBytes, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
+            'raw', rawPubBytes, { name: 'ECDSA', namedCurve: CURVE }, true, ['verify']
         );
     }
 
     /**
-     * Import an ECDSA P-256 private key from a raw 32-byte scalar plus the
-     * corresponding 65-byte uncompressed public point. WebCrypto requires
+     * Import an ECDSA P-384 private key from a raw 48-byte scalar plus the
+     * corresponding 97-byte uncompressed public point. WebCrypto requires
      * both `d` and the matching (x, y) to construct the JWK; callers that
      * only have the scalar must derive the point externally (e.g. via the
      * DHKEM public key import plus `exportKey('raw')`).
      */
     async function importPrivateKey(rawScalarBytes, rawPubBytes) {
         if (!(rawScalarBytes instanceof Uint8Array) || rawScalarBytes.length !== COORD_LEN) {
-            throw new Error('signature: private scalar must be 32 bytes');
+            throw new Error('signature: private scalar must be 48 bytes');
         }
-        if (!(rawPubBytes instanceof Uint8Array) || rawPubBytes.length !== 65 || rawPubBytes[0] !== 0x04) {
-            throw new Error('signature: public point must be uncompressed 65 bytes');
+        if (!(rawPubBytes instanceof Uint8Array) || rawPubBytes.length !== PUBLIC_KEY_LEN || rawPubBytes[0] !== 0x04) {
+            throw new Error('signature: public point must be uncompressed 97 bytes');
         }
         const x = rawPubBytes.slice(1, 1 + COORD_LEN);
         const y = rawPubBytes.slice(1 + COORD_LEN, 1 + 2 * COORD_LEN);
         const jwk = {
             kty: 'EC',
-            crv: 'P-256',
+            crv: CURVE,
             d: Codec.bytesToBase64Url(rawScalarBytes),
             x: Codec.bytesToBase64Url(x),
             y: Codec.bytesToBase64Url(y),
@@ -92,7 +98,7 @@
         };
         try {
             return await getSubtle().importKey(
-                'jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
+                'jwk', jwk, { name: 'ECDSA', namedCurve: CURVE }, false, ['sign']
             );
         } finally {
             // Strings cannot be zeroized, but do not keep the base64url
@@ -130,14 +136,14 @@
 
     function validateRawSignature(raw, requireLowS) {
         if (!(raw instanceof Uint8Array) || raw.length !== RAW_SIG_LEN) {
-            throw new Error('signature: expected 64-byte IEEE P1363 signature');
+            throw new Error('signature: expected 96-byte IEEE P1363 signature');
         }
         const r = bytesToBigInt(raw.subarray(0, COORD_LEN));
         const s = bytesToBigInt(raw.subarray(COORD_LEN, RAW_SIG_LEN));
-        if (r <= 0n || r >= P256_ORDER || s <= 0n || s >= P256_ORDER) {
-            throw new Error('signature: r/s outside P-256 scalar range');
+        if (r <= 0n || r >= CURVE_ORDER || s <= 0n || s >= CURVE_ORDER) {
+            throw new Error('signature: r/s outside P-384 scalar range');
         }
-        if (requireLowS && s > P256_HALF_ORDER) {
+        if (requireLowS && s > CURVE_HALF_ORDER) {
             throw new Error('signature: high-S value rejected by PinChat profile');
         }
         return { r, s };
@@ -146,8 +152,8 @@
     function normalizeRawLowS(raw) {
         const { s } = validateRawSignature(raw, false);
         const out = new Uint8Array(raw);
-        if (s > P256_HALF_ORDER) {
-            out.set(bigIntToFixed(P256_ORDER - s, COORD_LEN), COORD_LEN);
+        if (s > CURVE_HALF_ORDER) {
+            out.set(bigIntToFixed(CURVE_ORDER - s, COORD_LEN), COORD_LEN);
         }
         return out;
     }
@@ -181,7 +187,7 @@
         body[o++] = 0x02; body[o++] = sDer.length;
         body.set(sDer, o); o += sDer.length;
 
-        // Sequence length ≤ 72 for P-256, so short form suffices.
+        // The body is at most 102 bytes for P-384, so the short form suffices.
         if (body.length > 0x7f) throw new Error('rawToDer: body too long');
         const out = new Uint8Array(2 + body.length);
         out[0] = 0x30;
@@ -197,11 +203,11 @@
      */
     function parseCanonicalDer(der) {
         if (!(der instanceof Uint8Array)) throw new Error('derToRaw: Uint8Array required');
-        // P-256 DER signatures are 8..72 bytes and therefore always use the
+        // P-384 DER signatures are 8..104 bytes and therefore always use the
         // one-byte DER length form. Accepting long-form here would itself be
         // a non-canonical encoding.
-        if (der.length < 8 || der.length > 72 || der[0] !== 0x30) {
-            throw new Error('derToRaw: not a P-256 ECDSA SEQUENCE');
+        if (der.length < 8 || der.length > MAX_DER_SIG_LEN || der[0] !== 0x30) {
+            throw new Error('derToRaw: not a P-384 ECDSA SEQUENCE');
         }
         if ((der[1] & 0x80) !== 0 || der[1] !== der.length - 2) {
             throw new Error('derToRaw: non-canonical or mismatched SEQUENCE length');
@@ -231,7 +237,7 @@
             const magnitudeStart = first === 0x00 ? p + 1 : p;
             const magnitudeLen = end - magnitudeStart;
             if (magnitudeLen > COORD_LEN) {
-                throw new Error(`derToRaw: INTEGER ${name} too large for P-256`);
+                throw new Error(`derToRaw: INTEGER ${name} too large for P-384`);
             }
             const out = new Uint8Array(COORD_LEN);
             out.set(der.subarray(magnitudeStart, end), COORD_LEN - magnitudeLen);
@@ -282,7 +288,7 @@
 
     async function signRaw(privateKey, data) {
         const sig = await getSubtle().sign(
-            { name: 'ECDSA', hash: 'SHA-256' }, privateKey, data
+            { name: 'ECDSA', hash: HASH }, privateKey, data
         );
         return normalizeRawLowS(new Uint8Array(sig));
     }
@@ -294,7 +300,7 @@
             return false;
         }
         return getSubtle().verify(
-            { name: 'ECDSA', hash: 'SHA-256' }, publicKey, rawSignature, data
+            { name: 'ECDSA', hash: HASH }, publicKey, rawSignature, data
         );
     }
 

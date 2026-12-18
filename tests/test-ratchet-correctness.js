@@ -74,19 +74,19 @@ async function setupPair() {
 
     // Simulated ECDH output. In production this comes from
     // ECDHKeyExchange.deriveSessionKey().
-    const sharedSecret = new Uint8Array(32);
+    const sharedSecret = new Uint8Array(48);  // P-384 shared x-coordinate
     webcrypto.getRandomValues(sharedSecret);
 
     // Initial ECDH keypairs for the Double Ratchet itself. We generate the
     // CryptoKeyPair objects here and pass them in via initialize(); the
     // production caller (app.js) does the same.
     const aliceKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' },
+        { name: 'ECDH', namedCurve: 'P-384' },
         false,
         ['deriveKey', 'deriveBits']
     );
     const bobKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' },
+        { name: 'ECDH', namedCurve: 'P-384' },
         false,
         ['deriveKey', 'deriveBits']
     );

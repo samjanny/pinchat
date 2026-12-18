@@ -169,7 +169,7 @@ class DoubleRatchet {
         this.isInitiator = false;
         this.ratchetCount = 0;
         this.hasRatchetedSinceReceive = true;
-        this.CURVE = 'P-256';
+        this.CURVE = 'P-384';
     }
 
     _buildCanonicalBytes(dhRaw, rc) {
@@ -413,7 +413,7 @@ class DoubleRatchet {
         const dhOutput1 = await subtle.deriveBits(
             { name: 'ECDH', public: newDHr },
             this.DHs.privateKey,
-            256
+            384
         );
 
         const dhBytes1 = new Uint8Array(dhOutput1);
@@ -432,7 +432,7 @@ class DoubleRatchet {
         const dhOutput2 = await subtle.deriveBits(
             { name: 'ECDH', public: newDHr },
             this.DHs.privateKey,
-            256
+            384
         );
 
         const dhBytes2 = new Uint8Array(dhOutput2);
@@ -471,7 +471,7 @@ class DoubleRatchet {
         const dhOutput = await subtle.deriveBits(
             { name: 'ECDH', public: this.DHr },
             this.DHs.privateKey,
-            256
+            384
         );
 
         const dhBytes = new Uint8Array(dhOutput);
@@ -637,9 +637,9 @@ async function runTests() {
 
         // Simulate handshake: generate keypairs and exchange public keys
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -680,9 +680,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('2222222222222222222222222222222222222222222222222222222222222222');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -727,9 +727,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('3333333333333333333333333333333333333333333333333333333333333333');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -793,9 +793,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('4444444444444444444444444444444444444444444444444444444444444444');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -836,9 +836,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('5555555555555555555555555555555555555555555555555555555555555555');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -884,9 +884,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('6666666666666666666666666666666666666666666666666666666666666666');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -973,9 +973,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('8888888888888888888888888888888888888888888888888888888888888888');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -1030,9 +1030,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('9999999999999999999999999999999999999999999999999999999999999999');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -1097,9 +1097,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -1184,9 +1184,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('aabbccddaabbccddaabbccddaabbccddaabbccddaabbccddaabbccddaabbccdd');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -1250,9 +1250,9 @@ async function runTests() {
         const sharedSecret = hexToBytes('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
 
         const aliceKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const bobKeypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKeypair, bobKeypair.publicKey);
@@ -1345,15 +1345,15 @@ async function runTests() {
     // =========================================================================
     async function makeIdentityStub() {
         const kp = await subtle.generateKey(
-            { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']
+            { name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify']
         );
         return {
             _kp: kp,
             async sign(data) {
-                return subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, data);
+                return subtle.sign({ name: 'ECDSA', hash: 'SHA-384' }, kp.privateKey, data);
             },
             async verify(data, sig) {
-                const ok = await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, kp.publicKey, sig, data);
+                const ok = await subtle.verify({ name: 'ECDSA', hash: 'SHA-384' }, kp.publicKey, sig, data);
                 if (!ok) throw new Error('verification failed');
                 return true;
             }
@@ -1367,7 +1367,7 @@ async function runTests() {
     try {
         const alice = new DoubleRatchet();
         const keypair = await subtle.generateKey(
-            { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']
+            { name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']
         );
         await alice.initialize(new Uint8Array(32).fill(7), true, keypair, null);
 
@@ -1411,8 +1411,8 @@ async function runTests() {
         const alice = new DoubleRatchet(idm);
         const bob = new DoubleRatchet(idm);
 
-        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
-        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
+        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const shared = new Uint8Array(32).fill(42);
         await alice.initialize(shared, true, aliceKp, bobKp.publicKey);
         await bob.initialize(shared, false, bobKp, null);
@@ -1441,8 +1441,8 @@ async function runTests() {
         const alice = new DoubleRatchet(idm);
         const bob = new DoubleRatchet(idm);
 
-        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
-        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
+        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const shared = new Uint8Array(32).fill(11);
         await alice.initialize(shared, true, aliceKp, bobKp.publicKey);
         await bob.initialize(shared, false, bobKp, null);
@@ -1481,15 +1481,15 @@ async function runTests() {
         const alice = new DoubleRatchet(idm);
         const bob = new DoubleRatchet(idm);
 
-        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
-        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
+        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const shared = new Uint8Array(32).fill(22);
         await alice.initialize(shared, true, aliceKp, bobKp.publicKey);
         await bob.initialize(shared, false, bobKp, null);
 
         const enc = await alice.encryptMessage('swap target', 'room-y', 'alice');
         // Replace dh with a different valid pubkey, keeping sig unchanged.
-        const eve = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const eve = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
         const eveRaw = await subtle.exportKey('raw', eve.publicKey);
         enc.header.dh = alice.arrayBufferToBase64url(eveRaw);
 
@@ -1518,8 +1518,8 @@ async function runTests() {
     console.log('--- Test 17: Corrupted Payload Does Not Mutate DR State ---');
     try {
         const sharedSecret = hexToBytes('cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
-        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
-        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
+        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKp, bobKp.publicKey);
@@ -1584,8 +1584,8 @@ async function runTests() {
     console.log('--- Test 18: msgType AAD Binding - Cross-Type Rejection ---');
     try {
         const sharedSecret = hexToBytes('dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd');
-        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
-        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+        const aliceKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
+        const bobKp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-384' }, true, ['deriveKey', 'deriveBits']);
 
         const alice = new DoubleRatchet();
         await alice.initialize(sharedSecret, true, aliceKp, bobKp.publicKey);

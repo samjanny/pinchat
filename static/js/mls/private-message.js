@@ -265,8 +265,8 @@
     /**
      * Full decrypt of a PrivateMessage. Inputs:
      *   pm                 : parsed PrivateMessage struct
-     *   senderDataSecret   : 32 bytes
-     *   encryptionSecret   : 32 bytes (key-schedule output)
+     *   senderDataSecret   : 48 bytes
+     *   encryptionSecret   : 48 bytes (key-schedule output)
      *   nLeaves            : tree size (used to walk the secret tree)
      *
      * Returns { senderData, content } where `content` is the parsed

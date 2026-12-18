@@ -219,7 +219,7 @@ key-schedule derivations.
 
 ## Key Exchange Protocol
 
-### Handshake Message Structure (v2)
+### Handshake Message Structure (v3)
 
 The wire message carries only routing/context fields; all key material and the
 identity signature are inside the AES-GCM envelope encrypted under the bootstrap
@@ -242,8 +242,8 @@ ecdh_public_key payload (JSON)
 +--------------------------------------------------+
 | Field               | Size      | Description    |
 +--------------------------------------------------+
-| version             | JSON int  | 2 (fail-closed |
-|                     |           |  on non-v2)    |
+| version             | JSON int  | 3 (fail-closed |
+|                     |           |  on non-v3)    |
 +--------------------------------------------------+
 | encryptedEnvelope   | Variable  | AES-GCM(boot,  |
 |                     | (base64)  |  envelope,AAD) |
@@ -255,16 +255,17 @@ ecdh_public_key payload (JSON)
 +--------------------------------------------------+
 
 Envelope plaintext (inside AES-GCM), length-prefixed (u16-be):
-  u8(version=2)
-  || lp(handshakePublicKey)   65B  - derives S, then DESTROYED
-  || lp(ratchetPublicKey)     65B  - becomes Double Ratchet DHs
-  || lp(identityPublicKey)    65B  - ECDSA, per room, encrypted here
-  || lp(signature)            64B  - P1363 ECDSA over transcript below
+  u8(version=3)
+  || lp(handshakePublicKey)   97B  - P-384, derives S, then DESTROYED
+  || lp(ratchetPublicKey)     97B  - P-384, becomes Double Ratchet DHs
+  || lp(identityPublicKey)    97B  - ECDSA P-384, per room, encrypted here
+  || lp(signature)            96B  - P1363 ECDSA P-384 / SHA-384 over
+                                     the transcript below
 
 AAD (unchanged): roomId || senderId || timestamp || nonce  (TLV)
 
 Signed transcript (identity key signs this):
-  "pinchat-handshake-v2"
+  "pinchat-handshake-v3"
     || lp(roomId) || lp(senderId) || lp(timestampAscii) || lp(nonce)
     || lp(handshakePublicKey) || lp(ratchetPublicKey)
 ```
@@ -278,10 +279,21 @@ oracle, so under a later client compromise a retained S-deriving key would still
 have let an attacker rebuild the initial chain keys and decrypt captured
 initial-chain messages.
 
-Note: this bumps only the E2E handshake envelope to v2. The WebSocket frame
-subprotocol (`pinchat.v1`) and `PINCHAT_PROTOCOL_VERSION` are unchanged - the
-relay is a blind forwarder of the opaque payload and performs no server-side
-crypto.
+Versions of the envelope. v2 introduced the two keypairs above, on P-256
+(65-byte keys, 64-byte signature, ECDSA with SHA-256, transcript tag
+`pinchat-handshake-v2`). v3 is the same layout on P-384: 97-byte keys, a
+96-byte signature, ECDSA with SHA-384, the shared secret S is the 48-byte
+x-coordinate, and the transcript tag is `pinchat-handshake-v3`. A v3 client
+refuses every other version by number, and refuses an envelope that claims
+v3 but carries keys or a signature of another width. There is no
+negotiation and no fallback to P-256.
+
+Note: these are versions of the E2E handshake envelope only. The WebSocket
+frame subprotocol (`pinchat.v1`) and `PINCHAT_PROTOCOL_VERSION` are
+unchanged - the relay is a blind forwarder of the opaque payload and
+performs no server-side crypto. The relay bounds the two header fields of a
+1:1 message at 140 characters each, which fits the 130 characters of a
+P-384 `dh` and the 128 of a `sig`.
 
 ### Handshake Protocol Flow
 
@@ -314,7 +326,7 @@ processes the peer's frame independently.
 ```
 
 Steps 1-4 run on both sides (the diagram shows one copy). All parsing,
-signature verification, and P-256 point imports complete before step 7; a
+signature verification, and P-384 point imports complete before step 7; a
 malformed or signed off-curve point therefore leaves peer state unchanged.
 Role determination requires no extra round trip: both clients compare the
 two server-assigned connection IDs as strings, and the smaller one
@@ -347,7 +359,8 @@ TLV Format: [type:1 byte][length:2 bytes BE][value:n bytes]
 ### Initialization
 
 ```
-Input: sharedSecret (32 bytes), isInitiator (boolean)
+Input: sharedSecret (48 bytes, the x-coordinate of the P-384 handshake
+       ECDH), isInitiator (boolean)
 
 1. initialMaterial = HKDF(sharedSecret, zeros(32),
                           "DoubleRatchet-Init-v1", 96)
@@ -497,17 +510,17 @@ Message Envelope (JSON)
 
 **`header` is mandatory** for `message` and `image` types in v1. Server rejects any envelope with missing, malformed, or `v != 1` header.
 
-### DH Header Signature (v2)
+### DH Header Signature (v3)
 
-To defeat live MITM on the Double Ratchet rotations, every outgoing header carries an ECDSA P-256 signature (`sig`) over the canonical byte sequence:
+To defeat live MITM on the Double Ratchet rotations, every outgoing header carries an ECDSA P-384 signature with SHA-384 (`sig`, 96 bytes, P1363) over the canonical byte sequence:
 
 ```
-canonical = "pinchat-drheader-v2"
+canonical = "pinchat-drheader-v3"
          || len(dh_raw):u16_be || dh_raw
          || pn:u32_be || n:u32_be || rc:u32_be
 ```
 
-The domain tag is the hardcoded literal `pinchat-drheader-v2`. It is NOT derived from `header.v`, which stays `1`: the wire-protocol version and the signature domain tag are independent identifiers. `v` gates the envelope shape; the tag provides domain separation for the signature input.
+The domain tag is the hardcoded literal `pinchat-drheader-v3` (`-v2` while the keys were P-256, up to v0.9.4). It is NOT derived from `header.v`, which stays `1`: the wire-protocol version and the signature domain tag are independent identifiers. `v` gates the envelope shape; the tag provides domain separation for the signature input.
 
 Every semantic counter carried in the header is inside the signed tuple, so an active relay cannot flip `pn`, `n`, or `rc` in transit without invalidating the signature. Binding to `rc` means a signature is valid only for its ratchet round; binding to `n` means it is valid only for the single message that carries it, so a signature cannot be lifted onto a different message of the same chain.
 
@@ -648,7 +661,7 @@ repeat it. A socket still replaying its backlog is not probed.
 | `type` | Room | Fields | Relay |
 |--------|------|--------|-------|
 | `ecdh_public_key` | one-to-one | `payload`, at most 8192 characters | Relayed with `sender_id`. At most `ECDH_BURST_LIMIT` (8) per `ECDH_BURST_WINDOW_SECS` (60 s), then closed with 1008 |
-| `message` | one-to-one | `payload`, at most 64 KiB; `header` with `v` = 1 and `dh`, `sig` of at most 100 characters | Relayed with `sender_id` |
+| `message` | one-to-one | `payload`, at most 64 KiB; `header` with `v` = 1 and `dh`, `sig` of at most 140 characters | Relayed with `sender_id` |
 | `image` | one-to-one | `payload`, at most the encoded size of a `MAX_IMAGE_SIZE` picture; `header` | Relayed with `sender_id` |
 | `mls` | group | `payload` (canonical Base64url), `wire_format`, and per format `ratchet_tree`, `key_package_ref`, `commit_ref`, `bootstrap_proof` | See "Group Rooms" |
 | `mlsack` | group | `control_seq` and nothing else | Recorded, never relayed |
@@ -734,6 +747,15 @@ not connected when one is sent never gets it.
   participant may publish one per admission. An Add Commit names an accepted
   KeyPackage; the Welcome that follows it must carry the same `commit_ref`
   and `key_package_ref`. A group consumes at most 1024 KeyPackages.
+- The group's ciphersuite is 0x0007
+  (MLS_256_DHKEMP384_AES256GCM_SHA384_P384), the only one the client
+  speaks. `key_package_ref` is the RFC 9420 KeyPackageRef, a RefHash with
+  the ciphersuite hash: 48 bytes of SHA-384, 64 base64url characters. The
+  relay computes it from the KeyPackage it relays and refuses a reference
+  of another width. `commit_ref` (SHA-256 of the Commit) and
+  `bootstrap_proof` (HMAC-SHA256 under the invite PSK) are PinChat
+  transport values and stay 32 bytes, 43 characters. Up to v0.9.4 the
+  ciphersuite was 0x0002 and all three were 32 bytes.
 - The browser acknowledges every control once it has applied it, with an
   `mlsack` of the highest sequence applied. Entries acknowledged by every
   participant leave the log.
@@ -808,7 +830,7 @@ a JSON `code` for `RESUME_REJECTED`, `MLS_CONTROL_RESYNC_REQUIRED`,
 `CREATOR_BOOTSTRAP_REJECTED`, `RELAY_FULL` and `ADDRESS_FULL`; `error`
 frames, whose `message` is text for the user; `mlsrejected` frames and their
 `reason`; and close codes. Failures the client detects itself are not on the
-wire: `SIGNATURE_INVALID` (see "DH Header Signature (v2)") closes the socket
+wire: `SIGNATURE_INVALID` (see "DH Header Signature (v3)") closes the socket
 with 1008 and stops reconnecting.
 
 ### Recovery Procedures
@@ -840,7 +862,7 @@ If receivedCounter > expectedCounter:
 
 ## SAS Verification Protocol
 
-### SAS Generation (v4, current)
+### SAS Generation (v5, current)
 
 ```
 1. IKM        = sorted(IK_A_raw || IK_B_raw)
@@ -848,18 +870,21 @@ If receivedCounter > expectedCounter:
 2. BLOCK_x    = handshakePub_x || ratchetPub_x
                 (both live ECDH ephemeral keys of side x)
 3. transcript = SHA-256( sorted(BLOCK_A, BLOCK_B) )
-4. salt       = roomId || "pinchat-sas-v4"
-5. info       = "SAS-display-v4" || transcript
+4. salt       = roomId || "pinchat-sas-v5"
+5. info       = "SAS-display-v5" || transcript
 6. sas        = HKDF-SHA256(IKM, salt, info, 96 bits)
 7. Encode as 16 emoji (64-emoji alphabet, 6 bits each)
    Also display as 24 hex characters (12 dash-separated byte pairs)
 ```
 
-v4 (handshake v2 key separation) folds BOTH ephemeral public keys per side into
-the transcript, so the out-of-band code authenticates the full v2 handshake -
-substituting or corrupting either the handshake key or the ratchet key changes
-the SAS. v4 is wire-incompatible with v3; both endpoints must run it (a mismatch
-surfaces as a non-matching SAS, the correct fail-closed behaviour).
+Since v4 (handshake key separation) the transcript folds in BOTH ephemeral
+public keys per side, so the out-of-band code authenticates the full
+handshake - substituting or corrupting either the handshake key or the
+ratchet key changes the SAS. v5 is the v4 derivation over the P-384 keys of
+handshake v3 (194 bytes of identity keys, 97-byte ephemeral keys) under new
+labels. Each version is wire-incompatible with the one before; both endpoints
+must run the same one (a mismatch surfaces as a non-matching SAS, the correct
+fail-closed behaviour).
 
 The transcript binding makes the SAS authenticate the live session (the
 ephemeral keys that derive the root key), not merely the identity pair,
@@ -905,9 +930,11 @@ Alice                                    Bob
 | AES Key Size | 256 bits |
 | AES-GCM IV Size | 96 bits |
 | AES-GCM Tag Size | 128 bits |
-| ECDH Curve | P-256 |
-| ECDSA Curve | P-256 |
-| ECDSA Hash | SHA-256 |
+| ECDH Curve | P-384 |
+| ECDH Shared Secret | 384 bits (x-coordinate) |
+| ECDSA Curve | P-384 |
+| ECDSA Hash | SHA-384 |
+| MLS Ciphersuite (groups) | 0x0007 MLS_256_DHKEMP384_AES256GCM_SHA384_P384 |
 | HKDF Hash | SHA-256 |
 | HMAC Hash | SHA-256 |
 | Chain Key Size | 256 bits |
@@ -945,7 +972,7 @@ BigUint64 fields by writing them through `BigUint64Array(...).buffer`,
 which yields the native byte order. On every browser platform PinChat
 runs on today this is little-endian; the wire format is therefore
 little-endian for those four fields. The DH-header signature canonical
-(`pinchat-drheader-v2 || len:u16_be || dh || pn:u32_be || n:u32_be ||
+(`pinchat-drheader-v3 || len:u16_be || dh || pn:u32_be || n:u32_be ||
 rc:u32_be`) uses an explicit big-endian convention for its `len`, `pn`,
 `n` and `rc` fields; that is a separate canonicalisation and the
 asymmetry is intentional. Note that the same three counters are encoded

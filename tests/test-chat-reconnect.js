@@ -77,6 +77,7 @@ async function run() {
 
     await relayForgedIdentitySwap();
     await codeChangedWhileModalOpen();
+    await peerOnAnotherHandshakeVersion();
 }
 
 const ALICE = '11111111-1111-4111-8111-111111111111';
@@ -249,6 +250,45 @@ async function codeChangedWhileModalOpen() {
     assert.equal(alice.store.sasVerificationStatus, 'verified', 'an explicit confirmation of the new code is accepted');
     assert.equal(alice.store.sasCodeChanged, false);
     console.log('PASSED: a SAS confirmation is bound to the code shown, and a code change is announced (C-F3)');
+}
+
+/**
+ * Releases up to v0.9.4 speak handshake v2 on P-256. There is no fallback:
+ * the handshake of a peer on another version is refused, and the person is
+ * told which side has to reload, once.
+ */
+async function peerOnAnotherHandshakeVersion() {
+    const withVersion = (message, version) => ({
+        ...message, payload: JSON.stringify({ ...JSON.parse(message.payload), version }),
+    });
+    for (const [version, expected] of [
+        [2, /other participant is on an older version of PinChat/],
+        [4, /This page is an older version of PinChat/],
+    ]) {
+        const { take, client } = controllableRelay();
+        const alice = client('alice', ALICE);
+        const bob = client('bob', BOB);
+        for (const c of [alice, bob]) await c.crypto.extractKeyFromURL();
+        await alice.store.startECDHHandshake();
+        await bob.store.startECDHHandshake();
+        const fromBob = take('bob').filter((m) => m.type === 'ecdh_public_key');
+        assert.equal(fromBob.length, 1, 'bob sent one handshake frame');
+        assert.equal(JSON.parse(fromBob[0].payload).version, 3, 'the handshake envelope is version 3');
+
+        await alice.recv(withVersion(fromBob[0], version));
+        assert(!alice.store.pfsActive, `a version ${version} handshake does not establish a session`);
+        assert.equal(alice.store.identityManager.peerIdentityPublicKeyRaw, null,
+            'and commits no peer identity');
+        assert.equal(alice.systemMessages.filter((t) => expected.test(t)).length, 1,
+            `the person is told about version ${version}`);
+
+        // Told once, however often the peer retries.
+        await alice.store.startECDHHandshake();
+        await alice.recv(withVersion(fromBob[0], version));
+        assert.equal(alice.systemMessages.filter((t) => expected.test(t)).length, 1,
+            'the notice is not repeated');
+    }
+    console.log('PASSED: a peer on another handshake version is refused, and the person is told who has to reload');
 }
 
 run().catch(error => { console.error(error); process.exit(1); });

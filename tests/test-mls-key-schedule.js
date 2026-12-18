@@ -4,7 +4,7 @@
  * MLS key-schedule test suite.
  *
  * Verifies every step of tests/vectors/mls/key-schedule.json for
- * cipher_suite = 2 (MLS_128_DHKEMP256_AES128GCM_SHA256_P256) byte-for-byte.
+ * cipher_suite = 7 (MLS_256_DHKEMP384_AES256GCM_SHA384_P384) byte-for-byte.
  *
  * The official MLS test vector file lives at
  *   https://github.com/mlswg/mls-implementations/blob/main/test-vectors/key-schedule.json
@@ -25,7 +25,7 @@
  *
  * We also cross-check `exporter`: vector.exporter = {label, context, length,
  * secret} - secret must equal mlsExporter(exporter_secret, label,
- * SHA-256(context), length).
+ * SHA-384(context), length).
  */
 
 const path = require('path');
@@ -70,8 +70,8 @@ function eqHex(got, want, name) {
     assert(g === w, name, g === w ? null : `got ${g} want ${w}`);
 }
 
-async function sha256(data) {
-    const d = await webcrypto.subtle.digest('SHA-256', data);
+async function suiteHash(data) {
+    const d = await webcrypto.subtle.digest('SHA-384', data);
     return new Uint8Array(d);
 }
 
@@ -102,7 +102,7 @@ async function runEpoch(groupIdx, epochIdx, prevInitSecret, epochVector) {
 
     // Exporter cross-check
     const exp = epochVector.exporter;
-    const contextHash = await sha256(hexDecode(exp.context));
+    const contextHash = await suiteHash(hexDecode(exp.context));
     const exported = await KS.mlsExporter(
         out.exporterSecret,
         exp.label,
@@ -153,26 +153,26 @@ async function pskSecret(psks) {
 }
 
 async function runPskVectors() {
-    const cs2 = PSK_VECTORS.filter((v) => v.cipher_suite === 2);
-    console.log(`# psk_secret.json - cipher_suite=2 (${cs2.length} PSK lists)`);
-    assert(cs2.length > 0, 'psk_secret vectors present for cipher_suite=2');
-    for (let i = 0; i < cs2.length; i += 1) {
-        eqHex(await pskSecret(cs2[i].psks), cs2[i].psk_secret,
-            `psk_secret vector ${i} (${cs2[i].psks.length} PSKs)`);
+    const cs7 = PSK_VECTORS.filter((v) => v.cipher_suite === 7);
+    console.log(`# psk_secret.json - cipher_suite=7 (${cs7.length} PSK lists)`);
+    assert(cs7.length > 0, 'psk_secret vectors present for cipher_suite=7');
+    for (let i = 0; i < cs7.length; i += 1) {
+        eqHex(await pskSecret(cs7[i].psks), cs7[i].psk_secret,
+            `psk_secret vector ${i} (${cs7[i].psks.length} PSKs)`);
     }
 }
 
 async function main() {
     await runPskVectors();
 
-    // Run cipher_suite = 2 (our target) against all 5 epochs across 1 group.
-    const group = VECTORS.find((g) => g.cipher_suite === 2);
+    // Run cipher_suite = 7 (our target) against all 5 epochs across 1 group.
+    const group = VECTORS.find((g) => g.cipher_suite === 7);
     if (!group) {
-        console.log('  FAIL no cipher_suite=2 vector found');
+        console.log('  FAIL no cipher_suite=7 vector found');
         process.exit(1);
     }
 
-    console.log(`# MLS key schedule - cipher_suite=2, group_id=${group.group_id.slice(0, 16)}...`);
+    console.log(`# MLS key schedule - cipher_suite=7, group_id=${group.group_id.slice(0, 16)}...`);
 
     let prevInitSecret = hexDecode(group.initial_init_secret);
     for (let i = 0; i < group.epochs.length; i += 1) {

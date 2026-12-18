@@ -24,7 +24,10 @@ const PublicMessage = require(path.join(__dirname, '..', 'static', 'js', 'mls', 
 const Framing = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'framing.js'));
 const Commit = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'commit.js'));
 
-const P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+// NIST P-384 subgroup order.
+const CURVE_ORDER = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
+// Width of r and of s in a raw P1363 signature.
+const SCALAR_BYTES = 48;
 
 let passed = 0;
 let failed = 0;
@@ -73,8 +76,8 @@ function rawToDerPreservingS(raw) {
         out.set(value, padded ? 3 : 2);
         return out;
     }
-    const r = integer(raw.subarray(0, 32));
-    const s = integer(raw.subarray(32));
+    const r = integer(raw.subarray(0, SCALAR_BYTES));
+    const s = integer(raw.subarray(SCALAR_BYTES));
     const out = new Uint8Array(2 + r.length + s.length);
     out[0] = 0x30;
     out[1] = out.length - 2;
@@ -139,7 +142,7 @@ async function buildKeyPackage() {
     );
     const keyPackage = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         initKey: initKeyPair.publicKeyBytes,
         leafNode: leaf,
         extensions: [],
@@ -215,9 +218,9 @@ async function main() {
     const { frame, publicMessage } = parseCommitMessage(commitMessage);
 
     const lowRaw = Signature.derToRaw(publicMessage.auth.signature);
-    const lowS = bytesToBigInt(lowRaw.subarray(32));
+    const lowS = bytesToBigInt(lowRaw.subarray(SCALAR_BYTES));
     const highRaw = Uint8Array.from(lowRaw);
-    highRaw.set(bigIntToFixed(P256_ORDER - lowS, 32), 32);
+    highRaw.set(bigIntToFixed(CURVE_ORDER - lowS, SCALAR_BYTES), SCALAR_BYTES);
     const highDer = rawToDerPreservingS(highRaw);
 
     const groupContext = bob._buildGroupContextStruct();
@@ -231,7 +234,7 @@ async function main() {
         bob.ratchetTree[0].leaf.signatureKey,
     );
     const mathematicallyValid = await webcrypto.subtle.verify(
-        { name: 'ECDSA', hash: 'SHA-256' },
+        { name: 'ECDSA', hash: 'SHA-384' },
         creatorPublicKey,
         highRaw,
         signedContent,

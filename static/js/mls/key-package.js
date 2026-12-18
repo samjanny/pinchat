@@ -48,7 +48,7 @@
     // Cloning this from group-context.js would create a dependency cycle
     // the other direction; both modules just inline the constants.
     const PROTOCOL_VERSION_MLS10 = 0x0001;
-    const CIPHERSUITE_P256 = 0x0002;
+    const CIPHERSUITE_P384 = 0x0007;
 
     function writeKeyPackageTbs(encoder, kp) {
         encoder.writeU16(kp.version);
@@ -105,7 +105,7 @@
 
     return Object.freeze({
         PROTOCOL_VERSION_MLS10,
-        CIPHERSUITE_P256,
+        CIPHERSUITE_P384,
         writeKeyPackageTbs,
         writeKeyPackage,
         readKeyPackage,

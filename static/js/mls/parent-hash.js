@@ -122,7 +122,7 @@
         const sibHash = await originalSiblingTreeHash(
             tree, siblingNode, parentNode.unmergedLeaves, nLeaves,
         );
-        return Labeled.sha256(parentHashInputBytes(
+        return Labeled.hash(parentHashInputBytes(
             parentNode.encryptionKey, parentNode.parentHash, sibHash,
         ));
     }

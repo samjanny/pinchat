@@ -6,7 +6,7 @@
  *
  *   §5.2 RefHash(label, value) = Hash(serialize(RefHashInput))
  *
- *   §5.1.1 SignWithLabel / VerifyWithLabel - wraps ECDSA P-256 over
+ *   §5.1.1 SignWithLabel / VerifyWithLabel - wraps ECDSA P-384 over
  *          serialize(SignContent{label="MLS 1.0 "+Label, content}).
  *
  *   §5.1.2 EncryptWithLabel / DecryptWithLabel - wraps HPKE-SealBase /
@@ -46,6 +46,22 @@
         return webcrypto.subtle;
     }
 
+    /**
+     * The ciphersuite hash (SHA-384 for 0x0007). Everything RFC 9420 calls
+     * Hash goes through this function: RefHash, the tree hash, the parent
+     * hash and the transcript hashes.
+     */
+    async function hash(data) {
+        const d = await getSubtle().digest('SHA-384', data);
+        return new Uint8Array(d);
+    }
+
+    /**
+     * SHA-256, independent of the ciphersuite. For PinChat's own values
+     * outside RFC 9420: the creator-key pin in the invite link, the commit
+     * reference of the relay transport and the displayed fingerprints. Their
+     * 32-byte width is part of the link and transport formats.
+     */
     async function sha256(data) {
         const d = await getSubtle().digest('SHA-256', data);
         return new Uint8Array(d);
@@ -72,7 +88,7 @@
         const encoder = new Codec.Encoder();
         encoder.writeOpaque(enc.encode(label));
         encoder.writeOpaque(value);
-        return sha256(encoder.bytes());
+        return hash(encoder.bytes());
     }
 
     /**
@@ -133,7 +149,7 @@
      *   encrypt_context = EncryptContext{"MLS 1.0 "||Label, Context}
      *   HPKE-SealBase(PublicKey, encrypt_context, aad="", Plaintext)
      *
-     * `publicKey` may be either raw uncompressed 65-byte P-256 bytes or a
+     * `publicKey` may be either raw uncompressed 97-byte P-384 bytes or a
      * CryptoKey. Returns { kemOutput, ciphertext }.
      */
     async function encryptWithLabel(publicKey, label, context, plaintext) {
@@ -147,7 +163,7 @@
      *   encrypt_context = EncryptContext{"MLS 1.0 "||Label, Context}
      *   HPKE-OpenBase(PrivateKey, KEMOutput, encrypt_context, "", Ciphertext)
      *
-     * `privateKey` is the recipient's ECDH P-256 CryptoKey (deriveBits
+     * `privateKey` is the recipient's ECDH P-384 CryptoKey (deriveBits
      * capable). `publicKeyBytes` is the recipient's public key as bytes
      * - required by HPKE's key-schedule context.
      */
@@ -158,6 +174,7 @@
 
     return Object.freeze({
         refHash,
+        hash,
         sha256,
         signWithLabel,
         verifyWithLabel,

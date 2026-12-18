@@ -15,7 +15,7 @@ class ECDHKeyExchange {
         this.bootstrapKey = bootstrapKey;       // From URL fragment (AES-256 key)
         this.identityManager = identityManager; // Identity key manager (ECDSA)
 
-        // Handshake v2 (PFS key separation). Two distinct ECDH P-256 keypairs:
+        // PFS key separation (since handshake v2). Two distinct ECDH P-384 keypairs:
         //   handshakeKeyPair - derives the initial shared secret S, then is
         //                      DESTROYED. Its private side never reaches the
         //                      Double Ratchet, so S is not recomputable after
@@ -34,7 +34,9 @@ class ECDHKeyExchange {
         this.keysDestroyed = false;             // Flag to prevent key re-use after destruction
 
         // Wire/protocol version of the handshake envelope this instance speaks.
-        this.HANDSHAKE_VERSION = 2;
+        // v3: same envelope layout as v2, on P-384 (97-byte points, 96-byte
+        // signatures, ECDSA with SHA-384). A v2 (P-256) peer is refused.
+        this.HANDSHAKE_VERSION = 3;
 
         // Context data for SAS generation (stored during handshake)
         this.myNonce = null;                    // Our nonce (sent during handshake)
@@ -45,21 +47,23 @@ class ECDHKeyExchange {
         // Configuration
         this.HANDSHAKE_TIMEOUT_MS = 30000;      // 30 seconds
 
-        // Curve Selection: P-256 (NIST P-256, secp256r1)
+        // Curve selection: P-384 (NIST P-384, secp384r1).
         //
-        // SECURITY NOTE: X25519 (Curve25519) would be preferred for:
-        // - Simpler implementation (Montgomery curve, no point compression concerns)
-        // - Constant-time guarantees (more resistant to timing side-channel attacks)
-        // - Better performance on some platforms
-        // - Used by Signal Protocol, WireGuard, TLS 1.3
-        //
-        // However, Web Crypto API does NOT natively support X25519 for ECDH.
-        // Using X25519 would require external libraries (libsodium.js, tweetnacl.js),
-        // adding ~100KB+ dependency and attack surface.
-        //
-        // P-256 is secure, widely supported, and avoids external dependencies.
-        // Future consideration: migrate to X25519 if/when Web Crypto API adds support.
-        this.CURVE = 'P-256';
+        // Up to handshake v2 this was P-256. The 256-bit curves (P-256 and the
+        // Curve25519 family alike) were dropped in December 2026, when the
+        // guidance for elliptic curves moved to P-384 or larger. P-384 is
+        // implemented natively by WebCrypto in every supported browser, so the
+        // change adds no external dependency. X448 is not available in any of
+        // them.
+        this.CURVE = 'P-384';
+        // Raw uncompressed P-384 point: 0x04 || X (48 bytes) || Y (48 bytes).
+        this.PUBLIC_KEY_BYTES = 97;
+        // WebCrypto ECDSA P-384 signature: fixed-width P1363 r || s.
+        this.SIGNATURE_BYTES = 96;
+        // ECDSA P-384 is paired with SHA-384.
+        this.SIGNATURE_HASH = 'SHA-384';
+        // Full x-coordinate of the P-384 shared point.
+        this.SHARED_SECRET_BITS = 384;
 
         // SAS Emoji Alphabet (64 emoji = 6 bits per emoji)
         // Carefully curated for visual distinctiveness and platform compatibility
@@ -80,7 +84,7 @@ class ECDHKeyExchange {
     }
 
     /**
-     * Generate the two ephemeral ECDH keypairs for handshake v2 (P-256).
+     * Generate the two ephemeral ECDH keypairs of the handshake (P-384).
      *
      * handshakeKeyPair derives the initial shared secret S and is destroyed
      * after the handshake; ratchetKeyPair is handed to the Double Ratchet as
@@ -90,7 +94,7 @@ class ECDHKeyExchange {
      * @returns {Promise<void>}
      */
     async generateKeypair() {
-        debugLog('[ECDH] Generating P-256 keypairs (handshake + ratchet)...');
+        debugLog('[ECDH] Generating P-384 keypairs (handshake + ratchet)...');
 
         const genOpts = [
             { name: 'ECDH', namedCurve: this.CURVE },
@@ -147,7 +151,7 @@ class ECDHKeyExchange {
      * any substitution or corruption of it yields an invalid signature (fail
      * closed) and is reflected in the SAS transcript.
      *
-     *   "pinchat-handshake-v2"
+     *   "pinchat-handshake-v3"
      *     || lp(roomId) || lp(senderId) || lp(timestampAscii) || lp(nonce)
      *     || lp(handshakePubRaw) || lp(ratchetPubRaw)
      * @private
@@ -155,7 +159,7 @@ class ECDHKeyExchange {
     _buildHandshakeTranscript(roomId, senderId, timestamp, nonceBytes, handshakePubRaw, ratchetPubRaw) {
         const enc = new TextEncoder();
         return this._concat([
-            enc.encode('pinchat-handshake-v2'),
+            enc.encode('pinchat-handshake-v3'),
             this._lenPrefix(enc.encode(roomId)),
             this._lenPrefix(enc.encode(senderId)),
             this._lenPrefix(enc.encode(String(timestamp))),
@@ -166,11 +170,11 @@ class ECDHKeyExchange {
     }
 
     /**
-     * Build the handshake v2 envelope: AES-GCM(bootstrapKey) over both ephemeral
+     * Build the handshake v3 envelope: AES-GCM(bootstrapKey) over both ephemeral
      * public keys (handshake + ratchet) plus the identity key and a signature
      * over the canonical transcript.
      *
-     * HANDSHAKE v2:
+     * HANDSHAKE v3 (layout of v2, P-384 key and signature sizes):
      * - Carries two ephemeral keys: handshake (derives S, destroyed) + ratchet (DHs)
      * - Identity key + signature are ENCRYPTED inside the envelope. This
      *   alone does not hide the identity key: message-header signatures let
@@ -198,7 +202,7 @@ class ECDHKeyExchange {
             throw new Error('roomId and myConnectionId required for AAD binding');
         }
 
-        debugLog('[ECDH] Building v2 handshake envelope (encrypted identity + dual keys)...');
+        debugLog('[ECDH] Building v3 handshake envelope (encrypted identity + dual keys)...');
         debugLog(`[ECDH] Context: roomId=${roomId}, myConnectionId=${myConnectionId}`);
 
         // Export both ephemeral public keys to raw format.
@@ -263,7 +267,7 @@ class ECDHKeyExchange {
             nonce: this.myNonce,
         };
 
-        debugLog('[ECDH] ✅ v2 envelope built (identity + signature encrypted, dual keys)');
+        debugLog('[ECDH] ✅ v3 envelope built (identity + signature encrypted, dual keys)');
         debugLog(`[ECDH] Timestamp: ${timestamp}, Nonce: ${result.nonce.substring(0, 16)}...`);
 
         return result;
@@ -279,12 +283,12 @@ class ECDHKeyExchange {
      * SECURITY: Validates AAD to prevent cross-context replay attacks.
      * Ensures the encrypted key was intended for this specific room, sender, and session.
      *
-     * @param {string} encryptedEnvelope - Base64url-encoded encrypted v2 envelope
+     * @param {string} encryptedEnvelope - Base64url-encoded encrypted v3 envelope
      * @param {string} expectedRoomId - Expected room identifier
      * @param {string} senderConnectionId - Sender's connection/user ID
      * @param {number} timestamp - Timestamp from sender (ms since epoch)
      * @param {string} nonceBase64url - Base64url-encoded nonce from sender
-     * @param {number} version - Handshake envelope version (must be 2)
+     * @param {number} version - Handshake envelope version (must be 3)
      * @returns {Promise<CryptoKey>}
      */
     async decryptPublicKey(encryptedEnvelope, expectedRoomId, senderConnectionId, timestamp, nonceBase64url, version) {
@@ -295,18 +299,19 @@ class ECDHKeyExchange {
             throw new Error('AAD validation requires: expectedRoomId, senderConnectionId, timestamp, nonce');
         }
 
-        // Fail closed on any non-v2 handshake. There is no downgrade path: a v1
-        // peer (single-keypair, cleartext identity) cannot establish the PFS
-        // guarantees v2 provides, so we refuse rather than interoperate.
+        // Fail closed on any other handshake version. There is no downgrade
+        // path: a v1 peer (single keypair, cleartext identity) lacks the PFS
+        // key separation, and a v2 peer speaks P-256, which this release no
+        // longer accepts. We refuse rather than interoperate.
         if (version !== this.HANDSHAKE_VERSION) {
-            throw new Error(`Unsupported handshake version ${version} (expected ${this.HANDSHAKE_VERSION}) - refusing legacy/v1 peer`);
+            throw new Error(`Unsupported handshake version ${version} (expected ${this.HANDSHAKE_VERSION}) - refusing a peer of another version`);
         }
 
         if (!Number.isSafeInteger(timestamp) || timestamp <= 0) {
             throw new Error('invalid ECDH timestamp');
         }
 
-        debugLog('[ECDH] Decrypting v2 handshake envelope with AAD validation...');
+        debugLog('[ECDH] Decrypting v3 handshake envelope with AAD validation...');
         debugLog(`[ECDH] Expected context: roomId=${expectedRoomId}, sender=${senderConnectionId}`);
 
         // SECURITY: Validate timestamp freshness (max 60 seconds age)
@@ -373,18 +378,18 @@ class ECDHKeyExchange {
         if (off !== envelope.length) {
             throw new Error('trailing bytes in handshake envelope');
         }
-        // P-256 raw public keys are exactly 65 bytes (0x04 || X32 || Y32),
-        // and WebCrypto ECDSA/P-256 signatures use fixed-width P1363 r||s.
+        // P-384 raw public keys are exactly 97 bytes (0x04 || X48 || Y48),
+        // and WebCrypto ECDSA/P-384 signatures use fixed-width P1363 r||s.
         // Strict schema checks keep malformed-but-authenticated envelopes from
         // reaching any state mutation.
-        if (handshakePubRaw.length !== 65 || handshakePubRaw[0] !== 0x04
-            || ratchetPubRaw.length !== 65 || ratchetPubRaw[0] !== 0x04) {
+        if (handshakePubRaw.length !== this.PUBLIC_KEY_BYTES || handshakePubRaw[0] !== 0x04
+            || ratchetPubRaw.length !== this.PUBLIC_KEY_BYTES || ratchetPubRaw[0] !== 0x04) {
             throw new Error('invalid ephemeral public key encoding');
         }
-        if (identityPubRaw.length !== 65 || identityPubRaw[0] !== 0x04) {
+        if (identityPubRaw.length !== this.PUBLIC_KEY_BYTES || identityPubRaw[0] !== 0x04) {
             throw new Error('invalid identity public key encoding');
         }
-        if (signature.length !== 64) {
+        if (signature.length !== this.SIGNATURE_BYTES) {
             throw new Error('invalid handshake signature length');
         }
 
@@ -397,7 +402,7 @@ class ECDHKeyExchange {
             'raw', identityPubRaw, { name: 'ECDSA', namedCurve: this.CURVE }, false, ['verify'],
         );
         const sigOk = await crypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' }, tempIdentity, signature, transcript,
+            { name: 'ECDSA', hash: this.SIGNATURE_HASH }, tempIdentity, signature, transcript,
         );
         if (!sigOk) {
             debugError('[ECDH] ❌ SIGNATURE VERIFICATION FAILED');
@@ -428,7 +433,7 @@ class ECDHKeyExchange {
         this.otherTimestamp = timestamp;
         this.otherNonce = nonceBase64url;
 
-        debugLog('[ECDH] ✅ v2 envelope decrypted - handshake + ratchet keys imported');
+        debugLog('[ECDH] ✅ v3 envelope decrypted - handshake + ratchet keys imported');
         return this.otherRatchetPublicKey;
     }
 
@@ -442,7 +447,7 @@ class ECDHKeyExchange {
      * is called, attempting to re-derive the session key will fail, preventing
      * session key re-derivation attacks.
      *
-     * @returns {Promise<Uint8Array>} 32-byte session key material
+     * @returns {Promise<Uint8Array>} 48-byte session key material (P-384 shared x-coordinate)
      * @throws {Error} If keys have been destroyed (PFS requirement)
      */
     async deriveSessionKey() {
@@ -465,7 +470,7 @@ class ECDHKeyExchange {
                 public: this.otherHandshakePublicKey
             },
             this.handshakeKeyPair.privateKey,
-            256  // 256 bits = 32 bytes
+            this.SHARED_SECRET_BITS  // 384 bits = 48 bytes, the whole x-coordinate
         );
 
         // Convert to Uint8Array for Chain Ratchet initialization
@@ -473,7 +478,7 @@ class ECDHKeyExchange {
 
         this.handshakeComplete = true;
 
-        debugLog('[ECDH] ✅ Session key material derived (32 bytes)');
+        debugLog('[ECDH] ✅ Session key material derived (48 bytes)');
         debugLog('[ECDH] 🔐 Ready for Chain Ratchet initialization');
 
         return sessionKeyMaterial;
@@ -544,7 +549,7 @@ class ECDHKeyExchange {
      * Uses BigInt to avoid JavaScript's 32-bit overflow in bitwise operations.
      *
      * Emoji count = floor(bytes.length * 8 / 6). For 12 input bytes (96 bits)
-     * this is 16 emoji - the v4 SAS layout. Earlier layouts used 9 bytes / 12
+     * this is 16 emoji - the SAS layout since v3. Earlier layouts used 9 bytes / 12
      * emoji (v2) and 6 bytes / 8 emoji; the encoding is the same algorithm,
      * just a different length.
      *
@@ -595,12 +600,16 @@ class ECDHKeyExchange {
     }
 
     /**
-     * Generate Short Authentication String (SAS) for MITM detection - v4.
+     * Generate Short Authentication String (SAS) for MITM detection - v5.
      *
-     * v4 derivation (HKDF-SHA256 via WebCrypto):
+     * v5 is the v4 derivation over the P-384 keys of handshake v3 (194 bytes
+     * of identity keys instead of 130, 97-byte ephemeral keys), under new
+     * domain-separation labels so that a v4 code can never equal a v5 code.
+     *
+     * v5 derivation (HKDF-SHA256 via WebCrypto):
      *   IKM   = sorted(IK_A_raw || IK_B_raw)        - the two identity public keys
-     *   salt  = roomId || "pinchat-sas-v4"          - fixed for the room
-     *   info  = "SAS-display-v4" || transcript      - domain separation + session binding
+     *   salt  = roomId || "pinchat-sas-v5"          - fixed for the room
+     *   info  = "SAS-display-v5" || transcript      - domain separation + session binding
      *   where transcript = SHA-256( sorted(BLOCK_A, BLOCK_B) )
      *         BLOCK_x     = handshakePub_x || ratchetPub_x  (both live ECDH keys)
      *   bits  = 96                                  - 16 emoji × 6 bits
@@ -648,7 +657,7 @@ class ECDHKeyExchange {
      * binding the live session; identity continuity, not SAS stability, is what
      * carries the user's trust decision forward.
      *
-     * Interop: v4 is wire-incompatible with v3 and earlier SAS layouts. Both
+     * Interop: v5 is wire-incompatible with v4 and earlier SAS layouts. Both
      * endpoints must run this version or the displayed codes will differ. There
      * is no security downgrade path - a mismatch surfaces as a non-matching SAS,
      * which is the correct, fail-closed behaviour.
@@ -679,7 +688,7 @@ class ECDHKeyExchange {
             throw new Error('[ECDH] Cannot generate SAS - live ephemeral ECDH keys not available (transcript binding required)');
         }
 
-        debugLog('[ECDH] Generating SAS v4 (HKDF-SHA256, 96 bits, dual-key transcript-bound)...');
+        debugLog('[ECDH] Generating SAS v5 (HKDF-SHA256, 96 bits, dual-key transcript-bound)...');
 
         // --- IKM: sorted identity public keys -------------------------------
         // The own identity CryptoKey public side is always exportable per
@@ -695,11 +704,11 @@ class ECDHKeyExchange {
         ikm.set(idKeys[1], idKeys[0].length);
 
         // --- Transcript: SHA-256 over both peers' (handshake||ratchet) keys ---
-        // v4 binds BOTH ephemeral public keys of each side. Each side forms a
+        // Since v4 the SAS binds BOTH ephemeral public keys of each side. Each side forms a
         // per-side block = handshakePubRaw || ratchetPubRaw; the two blocks are
         // sorted so the transcript is side-independent. Substituting or
         // corrupting either key on either side changes the SAS, so the user's
-        // out-of-band comparison authenticates the full v2 handshake, not just
+        // out-of-band comparison authenticates the full handshake, not just
         // the S-deriving key.
         const myBlock = this._concat([
             new Uint8Array(await crypto.subtle.exportKey('raw', this.handshakeKeyPair.publicKey)),
@@ -713,16 +722,16 @@ class ECDHKeyExchange {
         const transcriptInput = this._concat([blocks[0], blocks[1]]);
         const transcriptHash = new Uint8Array(await crypto.subtle.digest('SHA-256', transcriptInput));
 
-        // --- Salt = roomId || "pinchat-sas-v4" ------------------------------
+        // --- Salt = roomId || "pinchat-sas-v5" ------------------------------
         const encoder = new TextEncoder();
         const roomIdBytes = encoder.encode(roomId);
-        const saltTagBytes = encoder.encode('pinchat-sas-v4');
+        const saltTagBytes = encoder.encode('pinchat-sas-v5');
         const salt = new Uint8Array(roomIdBytes.length + saltTagBytes.length);
         salt.set(roomIdBytes, 0);
         salt.set(saltTagBytes, roomIdBytes.length);
 
-        // --- info = "SAS-display-v4" || transcriptHash ----------------------
-        const infoTagBytes = encoder.encode('SAS-display-v4');
+        // --- info = "SAS-display-v5" || transcriptHash ----------------------
+        const infoTagBytes = encoder.encode('SAS-display-v5');
         const info = new Uint8Array(infoTagBytes.length + transcriptHash.length);
         info.set(infoTagBytes, 0);
         info.set(transcriptHash, infoTagBytes.length);
@@ -753,10 +762,10 @@ class ECDHKeyExchange {
             emoji: this.encodeToEmoji(sasBytes),
             hex: this.encodeToHex(sasBytes),
             bits: 96,
-            version: 4
+            version: 5
         };
 
-        debugLog('[ECDH] ✅ SAS v4 generated (HKDF-SHA256, 96 bits, dual-key transcript-bound):', sasObject);
+        debugLog('[ECDH] ✅ SAS v5 generated (HKDF-SHA256, 96 bits, dual-key transcript-bound):', sasObject);
         return sasObject;
     }
 

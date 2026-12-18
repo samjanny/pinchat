@@ -111,7 +111,7 @@ async function buildKeyPackage() {
     );
     const keyPackage = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         initKey: initKeyPair.publicKeyBytes,
         leafNode: leaf,
         extensions: [],
@@ -323,7 +323,7 @@ async function main() {
         const beforeBadCiphertext = captureGroupState(bob);
         await expectReject(
             bob.processCommit(invalidCiphertextLength),
-            'ciphertext must be 48 bytes',
+            'ciphertext must be 64 bytes',
             'wrong-length off-recipient HPKE ciphertext is rejected',
         );
         assert(groupStateMatches(bob, beforeBadCiphertext),
@@ -356,8 +356,8 @@ async function main() {
             addResult.commitMessage,
             (updatePath) => {
                 updatePath.nodes[1].encryptedPathSecret.push({
-                    kemOutput: new Uint8Array(65),
-                    ciphertext: new Uint8Array(48),
+                    kemOutput: new Uint8Array(HPKE.Npk),
+                    ciphertext: new Uint8Array(HPKE.Nh + 16),
                 });
             },
             alice,

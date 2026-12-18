@@ -5,8 +5,10 @@
  *
  * Coverage
  * --------
- *  1. HKDF-SHA256 against RFC 5869 §A.1 test vector (known PRK + OKM).
- *  2. DHKEM(P-256, HKDF-SHA256) Encap/Decap symmetry: the sender's
+ *  1. HKDF-SHA384 (Extract then Expand, as the MLS modules call them)
+ *     against the vendored Wycheproof hkdf_sha384 vectors. RFC 5869 has no
+ *     SHA-384 vectors.
+ *  2. DHKEM(P-384, HKDF-SHA384) Encap/Decap symmetry: the sender's
  *     shared_secret must match the recipient's.
  *  3. HPKE base-mode Seal/Open round-trip with aad and info.
  *  4. Stateful context: nonce must advance monotonically and each open() in
@@ -20,6 +22,7 @@
  * realistic bug class without leaking secret scalars into userland.
  */
 
+const fs = require('fs');
 const path = require('path');
 const { webcrypto } = require('crypto');
 const HPKE = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'hpke.js'));
@@ -58,24 +61,47 @@ async function main() {
     // ---------------------------------------------------------------------
     // 1. HKDF-SHA256 vs RFC 5869 §A.1
     // ---------------------------------------------------------------------
-    console.log('# HKDF-SHA256 (RFC 5869 §A.1)');
+    console.log('# HKDF-SHA384 (Wycheproof hkdf_sha384)');
     {
-        const ikm  = bytes('0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b');
-        const salt = bytes('000102030405060708090a0b0c');
-        const info = bytes('f0f1f2f3f4f5f6f7f8f9');
-        const expectedPrk = bytes(
-            '077709362c2e32df0ddc3f0dc47bba63' +
-            '90b6c73bb50f9c3122ec844ad7c2b3e5'
-        );
-        const expectedOkm = bytes(
-            '3cb25f25faacd57a90434f64d0362f2a' +
-            '2d2d0a90cf1a5a4c5db02d56ecc4c5bf' +
-            '34007208d5b887185865'
-        );
-        const prk = await HPKE.hkdfExtract(salt, ikm);
-        eqBytes(prk, expectedPrk, 'HKDF Extract matches RFC 5869 PRK');
-        const okm = await HPKE.hkdfExpand(prk, info, 42);
-        eqBytes(okm, expectedOkm, 'HKDF Expand matches RFC 5869 OKM');
+        const vectors = JSON.parse(fs.readFileSync(path.join(
+            __dirname, 'vectors', 'wycheproof', 'hkdf_sha384_test.json',
+        ), 'utf8'));
+        assert(vectors.algorithm === 'HKDF-SHA-384', 'vector file is HKDF-SHA-384');
+        let valid = 0;
+        let validOk = 0;
+        let invalid = 0;
+        let invalidRejected = 0;
+        const mismatches = [];
+        for (const group of vectors.testGroups) {
+            for (const t of group.tests) {
+                let got = null;
+                try {
+                    const prk = await HPKE.hkdfExtract(bytes(t.salt), bytes(t.ikm));
+                    got = hex(await HPKE.hkdfExpand(prk, bytes(t.info), t.size));
+                } catch (_err) {
+                    got = null;
+                }
+                if (t.result === 'valid') {
+                    valid += 1;
+                    if (got === t.okm.toLowerCase()) validOk += 1;
+                    else mismatches.push(t.tcId);
+                } else if (t.result === 'invalid') {
+                    // Output longer than 255 hash blocks: RFC 5869 forbids it.
+                    invalid += 1;
+                    if (got === null) invalidRejected += 1;
+                    else mismatches.push(t.tcId);
+                } else {
+                    mismatches.push(t.tcId);
+                }
+            }
+        }
+        assert(valid > 0 && validOk === valid,
+            `HKDF Extract+Expand matches all ${valid} valid Wycheproof vectors`,
+            `mismatching tcId: ${mismatches.join(',')}`);
+        assert(invalid > 0 && invalidRejected === invalid,
+            `HKDF Expand refuses all ${invalid} oversized outputs`);
+        const prk = await HPKE.hkdfExtract(new Uint8Array(0), bytes('00'));
+        assert(prk.length === 48 && HPKE.Nh === 48, 'HKDF-SHA384 PRK is Nh = 48 bytes');
     }
 
     // ---------------------------------------------------------------------
@@ -106,13 +132,14 @@ async function main() {
     // ---------------------------------------------------------------------
     // 3. DHKEM Encap/Decap symmetry
     // ---------------------------------------------------------------------
-    console.log('# DHKEM(P-256) Encap/Decap');
+    console.log('# DHKEM(P-384) Encap/Decap');
     {
         const recipient = await HPKE.generateKeyPair();
         const { sharedSecret: senderSS, enc: encBytes } = await HPKE.encap(recipient.publicKeyBytes);
         const receiverSS = await HPKE.decap(encBytes, recipient.privateKey, recipient.publicKeyBytes);
         eqBytes(receiverSS, senderSS, 'DHKEM Encap/Decap shared secret symmetric');
-        assert(encBytes.length === 65 && encBytes[0] === 0x04, 'enc is 65-byte uncompressed P-256 pubkey');
+        assert(encBytes.length === 97 && encBytes[0] === 0x04, 'enc is 97-byte uncompressed P-384 pubkey');
+        assert(senderSS.length === 48, 'DHKEM shared secret is Nsecret = 48 bytes');
     }
 
     // ---------------------------------------------------------------------

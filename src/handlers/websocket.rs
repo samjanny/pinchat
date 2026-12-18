@@ -6,7 +6,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use futures_util::FutureExt;
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha384};
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -30,7 +30,8 @@ use crate::ws_transport::{
 };
 
 /// Maximum allowed size for ECDH public key payload (8KB)
-/// Typical ECDH payload with P-256: ~500 bytes (65-byte key + encryption overhead + AAD)
+/// Typical ECDH payload with P-384: ~700 bytes (three 97-byte keys, a 96-byte
+/// signature, encryption overhead and AAD)
 /// 8KB limit prevents DoS attacks with oversized payloads
 const MAX_ECDH_PAYLOAD_SIZE: usize = 8192;
 
@@ -151,6 +152,11 @@ fn append_mls_varint(output: &mut Vec<u8>, value: usize) -> Result<(), &'static 
 /// RFC 9420 §5.2 RefHash for the fixed KeyPackage reference label. The relay
 /// computes this from the already-bounded opaque KeyPackage body so an Add
 /// Commit can only reserve a Welcome for a KeyPackage it previously accepted.
+///
+/// RefHash uses the hash of the group's ciphersuite. The client profile is
+/// the single suite 0x0007 (MLS_256_DHKEMP384_AES256GCM_SHA384_P384), so the
+/// hash is SHA-384 and the reference is 48 bytes. Up to v0.9.4 the profile
+/// was 0x0002 and the reference a SHA-256 value.
 fn mls_key_package_ref(key_package_bytes: &[u8]) -> Result<String, &'static str> {
     const LABEL: &[u8] = b"MLS 1.0 KeyPackage Reference";
     let mut input = Vec::with_capacity(
@@ -163,7 +169,7 @@ fn mls_key_package_ref(key_package_bytes: &[u8]) -> Result<String, &'static str>
     input.extend_from_slice(LABEL);
     append_mls_varint(&mut input, key_package_bytes.len())?;
     input.extend_from_slice(key_package_bytes);
-    Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(input)))
+    Ok(URL_SAFE_NO_PAD.encode(Sha384::digest(input)))
 }
 
 /// Read the MLS vector-length varint used by the shallow PublicMessage
@@ -247,7 +253,7 @@ fn validate_mls_envelope(
     let payload_bytes = decode_bounded_base64url(payload, max_payload_bytes)?;
 
     let malformed_ref = key_package_ref
-        .map(|value| !valid_mls_correlation_ref(value))
+        .map(|value| !valid_mls_key_package_ref(value))
         .unwrap_or(false)
         || commit_ref
             .map(|value| !valid_mls_correlation_ref(value))
@@ -395,10 +401,10 @@ fn max_ws_size(max_image_size: usize) -> usize {
     std::cmp::max(MIN_WS_SIZE, (image_payload as f64 * 1.5) as usize)
 }
 
-/// Transport-level MLS references are SHA-256 values encoded as unpadded
-/// base64url (32 bytes -> exactly 43 ASCII characters). Cryptographic
-/// equality is checked by the browser; the relay only rejects malformed
-/// framing before rebroadcasting it.
+/// `commit_ref` and `bootstrap_proof` are PinChat transport values built on
+/// SHA-256, encoded as unpadded base64url (32 bytes -> exactly 43 ASCII
+/// characters). Cryptographic equality is checked by the browser; the relay
+/// only rejects malformed framing before rebroadcasting it.
 fn valid_mls_correlation_ref(value: &str) -> bool {
     value.len() == 43
         && value
@@ -412,6 +418,17 @@ fn valid_mls_correlation_ref(value: &str) -> bool {
             b'A' | b'E' | b'I' | b'M' | b'Q' | b'U' | b'Y' | b'c'
                 | b'g' | b'k' | b'o' | b's' | b'w' | b'0' | b'4' | b'8'
         )
+}
+
+/// `key_package_ref` is the RFC 9420 KeyPackageRef, a SHA-384 RefHash for
+/// ciphersuite 0x0007 (see `mls_key_package_ref`): 48 bytes, exactly 64
+/// base64url characters. 48 bytes fill whole Base64 quanta, so every string
+/// of this alphabet and length is the canonical spelling of some value.
+fn valid_mls_key_package_ref(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The rejections of an upgrade that depend on nothing but the request and
@@ -2408,8 +2425,11 @@ async fn handle_socket(
                                 // Validate header: must be present, v1, and within size bounds.
                                 // The cryptographic signature verification happens client-side
                                 // (server is blind relay), but we enforce shape + DoS caps here.
-                                const MAX_SIG_LEN: usize = 100; // ECDSA P-256 base64url ≤ 88 chars
-                                const MAX_DH_LEN: usize = 100; // P-256 uncompressed raw 65 B -> ~88 chars base64url
+                                // The caps follow the P-384 sizes of handshake v3: a
+                                // 96-byte P1363 signature is 128 base64url characters,
+                                // a 97-byte uncompressed point is 130.
+                                const MAX_SIG_LEN: usize = 140;
+                                const MAX_DH_LEN: usize = 140;
                                 let hdr = match incoming.header {
                                     Some(h)
                                         if h.v == crate::models::PINCHAT_PROTOCOL_VERSION
@@ -2684,8 +2704,9 @@ mod tests {
         serde_json::json!({
             "type": "image",
             "payload": URL_SAFE_NO_PAD.encode(vec![0u8; plaintext.len() + 12 + 16]),
-            "header": { "v": 1, "dh": "A".repeat(87), "pn": 0, "n": 0,
-                "rc": 0, "sig": "A".repeat(86) },
+            // P-384 header: a 97-byte point and a 96-byte signature.
+            "header": { "v": 1, "dh": "A".repeat(130), "pn": 0, "n": 0,
+                "rc": 0, "sig": "A".repeat(128) },
         })
     }
 
@@ -2813,6 +2834,16 @@ mod tests {
         assert!(!valid_mls_correlation_ref(&("A".repeat(42) + "=")));
         assert!(!valid_mls_correlation_ref(&("A".repeat(42) + "/")));
         assert!(!valid_mls_correlation_ref(&("A".repeat(42) + "B")));
+
+        // KeyPackageRef: 48 bytes, exactly 64 characters, every one of them
+        // a whole sextet, so there is no non-canonical spelling to refuse.
+        assert!(valid_mls_key_package_ref(&"A".repeat(64)));
+        assert!(valid_mls_key_package_ref(&("A".repeat(62) + "-_")));
+        assert!(!valid_mls_key_package_ref(&"A".repeat(43)));
+        assert!(!valid_mls_key_package_ref(&"A".repeat(63)));
+        assert!(!valid_mls_key_package_ref(&"A".repeat(65)));
+        assert!(!valid_mls_key_package_ref(&("A".repeat(63) + "=")));
+        assert!(!valid_mls_key_package_ref(&("A".repeat(63) + "/")));
     }
 
     #[test]
@@ -2921,11 +2952,13 @@ mod tests {
 
         let small = URL_SAFE_NO_PAD.encode([0u8]);
         let reference = "A".repeat(43);
+        // A KeyPackageRef is 48 bytes (SHA-384): 64 characters.
+        let key_package_reference = "A".repeat(64);
         let welcome = validate_mls_envelope(
             &small,
             WIRE_WELCOME,
             Some(&small),
-            Some(&reference),
+            Some(&key_package_reference),
             Some(&reference),
             None,
             300 * 1024,
@@ -2937,13 +2970,26 @@ mod tests {
                 &small,
                 WIRE_WELCOME,
                 None,
-                Some(&reference),
+                Some(&key_package_reference),
                 Some(&reference),
                 None,
                 300 * 1024,
             )
             .is_err(),
             "Welcome must carry its bounded ratchet tree"
+        );
+        assert!(
+            validate_mls_envelope(
+                &small,
+                WIRE_WELCOME,
+                Some(&small),
+                Some(&reference),
+                Some(&reference),
+                None,
+                300 * 1024,
+            )
+            .is_err(),
+            "a 32-byte KeyPackageRef, the SHA-256 width of ciphersuite 0x0002, is refused"
         );
         assert!(
             validate_mls_envelope(
@@ -3023,8 +3069,8 @@ mod tests {
         .expect("parse vendored IETF message-protection vectors");
         let vector = vectors
             .iter()
-            .find(|entry| entry["cipher_suite"].as_u64() == Some(2))
-            .expect("ciphersuite 0x0002 vector");
+            .find(|entry| entry["cipher_suite"].as_u64() == Some(7))
+            .expect("ciphersuite 0x0007 vector");
 
         for (field, expected) in [
             ("proposal_pub", PublicMessageKind::Proposal),
@@ -3045,12 +3091,13 @@ mod tests {
     fn mls_replay_hash_binds_metadata_and_room_protocols_are_disjoint() {
         let payload = URL_SAFE_NO_PAD.encode([7u8]);
         let first_ref = "A".repeat(43);
-        let second_ref = format!("{}E", "B".repeat(42));
+        let first_key_package_ref = "A".repeat(64);
+        let second_key_package_ref = "B".repeat(64);
         let first = validate_mls_envelope(
             &payload,
             WIRE_WELCOME,
             Some(&payload),
-            Some(&first_ref),
+            Some(&first_key_package_ref),
             Some(&first_ref),
             None,
             300 * 1024,
@@ -3060,7 +3107,7 @@ mod tests {
             &payload,
             WIRE_WELCOME,
             Some(&payload),
-            Some(&second_ref),
+            Some(&second_key_package_ref),
             Some(&first_ref),
             None,
             300 * 1024,
@@ -3070,14 +3117,14 @@ mod tests {
             mls_envelope_replay_hash(
                 WIRE_WELCOME,
                 &first,
-                Some(&first_ref),
+                Some(&first_key_package_ref),
                 Some(&first_ref),
                 None,
             ),
             mls_envelope_replay_hash(
                 WIRE_WELCOME,
                 &second,
-                Some(&second_ref),
+                Some(&second_key_package_ref),
                 Some(&first_ref),
                 None,
             ),
@@ -4437,7 +4484,7 @@ mod tests {
         let noncreator = Uuid::new_v4();
         let key_package_ref = mls_key_package_ref(b"accepted-key-package").unwrap();
         assert_eq!(
-            key_package_ref, "RS0flmwTqm9bsvjt1GZttoE7EkV1iO5FP3xaZxOqNGE",
+            key_package_ref, "wIbzb3ERzbGSVjaHVBSgQgAJfZqzYMfzIxrQ-GrbcBqT3GQR9qIrZp1JhQI_2fH5",
             "relay RefHash matches the MLS client implementation",
         );
 
@@ -4503,7 +4550,7 @@ mod tests {
                 MlsControlAdmission::AddCommit {
                     sender_id: creator,
                     commit_ref: "U".repeat(43),
-                    key_package_ref: "X".repeat(43),
+                    key_package_ref: "X".repeat(64),
                 },
                 |seq| Some(format!(r#"{{"type":"commit0","control_seq":{seq}}}"#)),
             ),
@@ -7543,7 +7590,7 @@ mod tests {
                         "type": "mls",
                         "wire_format": WIRE_KEY_PACKAGE,
                         "payload": URL_SAFE_NO_PAD.encode(vec![7u8; 600]),
-                        "bootstrap_proof": mls_key_package_ref(b"proof").unwrap(),
+                        "bootstrap_proof": URL_SAFE_NO_PAD.encode(Sha256::digest(b"proof")),
                     }),
                 )
                 .await;

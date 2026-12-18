@@ -66,7 +66,7 @@ replacement for Signal, WhatsApp, Matrix, Session, or SimpleX.
   keys are deleted where possible. This is not a claim of Signal Protocol
   equivalence.
 - **Authenticated DH ratchet.** DH public key rotations are signed with the
-  peer's ECDSA P-256 identity key. A swapped DH key inside a session
+  peer's ECDSA P-384 identity key. A swapped DH key inside a session
   triggers a hard abort. A peer that comes back with a different identity key
   must be verified again before anything is sent or shown: the "verified"
   state belongs to the key that was compared, not to the room.
@@ -80,7 +80,7 @@ replacement for Signal, WhatsApp, Matrix, Session, or SimpleX.
 
 Group chat ships disabled and is enabled per deployment with
 `GROUP_CHAT_ENABLED=true`. It is a separate protocol from the 1:1 path: an MLS
-group (RFC 9420, ciphersuite 0x0002) in which the room creator, at leaf 0, is
+group (RFC 9420, ciphersuite 0x0007, on P-384) in which the room creator, at leaf 0, is
 the only member that commits membership changes. Members are admitted with
 KeyPackages bound to the room's bootstrap key, every Commit and Welcome is
 signed and verified before any state changes, forward secrecy comes from
@@ -155,11 +155,12 @@ bootstrap key analysis, and known limitations are in
 | Component | Algorithm | Purpose |
 |---|---|---|
 | Message encryption | AES-GCM 256 | Authenticated encryption with associated data |
-| Key exchange | ECDH P-256 | Derive shared secrets |
-| Digital signatures | ECDSA P-256 | Authenticate identity keys and ratchet keys |
+| Key exchange | ECDH P-384 | Derive shared secrets |
+| Digital signatures | ECDSA P-384 with SHA-384 | Authenticate identity keys and ratchet keys |
 | Key derivation | HKDF-SHA256 | Root keys, chain keys, message keys |
 | Chain ratchet | HMAC-SHA256 | One-way message-key progression |
-| SAS generation | HKDF-SHA256, 96-bit output, v4 dual-key transcript-bound | Human-comparable verification codes |
+| SAS generation | HKDF-SHA256, 96-bit output, v5 dual-key transcript-bound | Human-comparable verification codes |
+| Group chat | MLS ciphersuite 0x0007: DHKEM(P-384, HKDF-SHA384), AES-256-GCM, ECDSA P-384 | Group key agreement and message protection |
 
 All of these are used through browser WebCrypto. Modern primitives do not by
 themselves make a protocol secure: composition, state handling,

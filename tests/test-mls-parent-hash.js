@@ -68,7 +68,7 @@ async function buildKeyPackage() {
     });
     leaf.signature = await Group.signLeafNodeForKeyPackage(identity.signaturePrivateKey, leaf);
     const kp = {
-        version: 0x0001, cipherSuite: 0x0002, initKey: initKp.publicKeyBytes,
+        version: 0x0001, cipherSuite: 0x0007, initKey: initKp.publicKeyBytes,
         leafNode: leaf, extensions: [], signature: new Uint8Array(0),
     };
     kp.signature = await Labeled.signWithLabel(

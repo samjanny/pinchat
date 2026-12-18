@@ -255,9 +255,9 @@
         // an opaque<V> confirmation_tag.
         //
         // Strategy: peel the tail off the end by treating the bytes BACK-
-        // wards. For a commit, the last 33 bytes are the confirmation_tag
-        // opaque<V> (0x20 || 32-byte MAC). Before that, the signature
-        // opaque<V> ends at (bytes.length - 33). We cannot find a
+        // wards. For a commit, the last 49 bytes are the confirmation_tag
+        // opaque<V> (0x30 || 48-byte MAC). Before that, the signature
+        // opaque<V> ends at (bytes.length - 49). We cannot find a
         // signature's start without parsing, so we parse forwards: read
         // the FramedContentAuthData structure positions by scanning
         // forward after the assumed payload boundary candidates. But

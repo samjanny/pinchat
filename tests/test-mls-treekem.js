@@ -4,13 +4,13 @@
  * MLS TreeKEM path-secret chain test.
  *
  * Covers:
- *   - P-256 scalar base multiplication vs WebCrypto round-trip (sanity).
+ *   - P-384 public point decompression vs the curve constants (sanity).
  *   - HPKE DeriveKeyPair: determinism + encap/decap functional round-trip.
  *   - TreeKEM.pathSecretChain: length matches the direct-path, secrets are
  *     deterministic, neighbouring entries differ, and the derived commit
  *     secret is distinct from the root path secret.
  *   - IETF cross-check: for every (vector, update_path) tuple in
- *     treekem.json (ciphersuite 0x0002), the path_secret chain is
+ *     treekem.json (ciphersuite 0x0007), the path_secret chain is
  *     consistent under DeriveSecret(_, "path"), the commit_secret matches
  *     DeriveSecret(root_path_secret, "path"), and HPKE.deriveKeyPair on
  *     each derived node_secret reproduces the encryption_key the
@@ -20,7 +20,7 @@
 const path = require('path');
 const { webcrypto } = require('crypto');
 
-const P256 = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'p256.js'));
+const P384 = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'p384.js'));
 const HPKE = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'hpke.js'));
 const TreeKEM = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'tree-kem.js'));
 const TreeMath = require(path.join(__dirname, '..', 'static', 'js', 'mls', 'tree-math.js'));
@@ -45,26 +45,28 @@ function hex(u8) { return Buffer.from(u8).toString('hex'); }
 
 async function main() {
     // ---------------------------------------------------------------------
-    // P-256 public point decompression used by native key recovery.
+    // P-384 public point decompression used by native key recovery.
     // ---------------------------------------------------------------------
-    console.log('# P-256 public point decompression');
+    console.log('# P-384 public point decompression');
     {
-        const generator = P256.generatorBytes();
-        const candidates = P256.publicKeyCandidatesFromX(
-            generator.slice(1, 33),
+        const generator = P384.generatorBytes();
+        const candidates = P384.publicKeyCandidatesFromX(
+            generator.slice(1, 49),
         );
+        assert(generator.length === 97 && generator[0] === 0x04,
+            'generator is a 97-byte uncompressed P-384 point');
         assert(
-            P256.bytesToBigInt(generator.slice(1, 33)) === P256.GX
-            && P256.bytesToBigInt(generator.slice(33, 65)) === P256.GY,
-            'generator encoding matches the P-256 constants',
+            P384.bytesToBigInt(generator.slice(1, 49)) === P384.GX
+            && P384.bytesToBigInt(generator.slice(49, 97)) === P384.GY,
+            'generator encoding matches the P-384 constants',
         );
         assert(
             candidates.some((candidate) => hex(candidate) === hex(generator)),
             'decompressing generator x includes the standard generator point',
         );
-        assert(!Object.hasOwn(P256, 'scalarBaseMul')
-            && !Object.hasOwn(P256, 'isValidScalarBytes'),
-        'public P-256 helper exposes no secret-scalar arithmetic or comparison');
+        assert(!Object.hasOwn(P384, 'scalarBaseMul')
+            && !Object.hasOwn(P384, 'isValidScalarBytes'),
+        'public P-384 helper exposes no secret-scalar arithmetic or comparison');
     }
 
     // ---------------------------------------------------------------------
@@ -92,8 +94,8 @@ async function main() {
     // ---------------------------------------------------------------------
     console.log('# TreeKEM.pathSecretChain');
     {
-        const leafSecret = new Uint8Array(32);
-        for (let i = 0; i < 32; i += 1) leafSecret[i] = i + 1;
+        const leafSecret = new Uint8Array(HPKE.Nh);
+        for (let i = 0; i < leafSecret.length; i += 1) leafSecret[i] = i + 1;
 
         // 8-leaf tree, committer is leaf 3 (node index 6). Direct-path-with-
         // root should be [5, 3, 7] (parent(6)=5, parent(5)=3, parent(3)=7).
@@ -111,8 +113,8 @@ async function main() {
         assert(chain.length === expectedPath.length, 'chain length matches direct path');
         for (let i = 0; i < chain.length; i += 1) {
             assert(chain[i].nodeIndex === expectedPath[i], `chain[${i}].nodeIndex == ${expectedPath[i]}`);
-            assert(chain[i].pathSecret.length === 32, `chain[${i}].pathSecret is 32 bytes`);
-            assert(chain[i].keyPair.publicKeyBytes.length === 65, `chain[${i}].keyPair.pub is 65 bytes`);
+            assert(chain[i].pathSecret.length === 48, `chain[${i}].pathSecret is 48 bytes`);
+            assert(chain[i].keyPair.publicKeyBytes.length === 97, `chain[${i}].keyPair.pub is 97 bytes`);
         }
 
         // Adjacent path secrets must differ - "path" is a one-way step.
@@ -137,12 +139,12 @@ async function main() {
         // commit_secret differs from the root path_secret.
         const rootPathSecret = chain[chain.length - 1].pathSecret;
         const cs = await TreeKEM.commitSecret(rootPathSecret);
-        assert(cs.length === 32, 'commit_secret is 32 bytes');
+        assert(cs.length === 48, 'commit_secret is 48 bytes');
         assert(hex(cs) !== hex(rootPathSecret), 'commit_secret != root path_secret');
     }
 
     // ---------------------------------------------------------------------
-    // IETF treekem.json cross-check (ciphersuite 0x0002 only).
+    // IETF treekem.json cross-check (ciphersuite 0x0007 only).
     //
     // The vector ships:
     //   - ratchet_tree (parsed -> derive nLeaves)
@@ -160,10 +162,10 @@ async function main() {
     //   (c) for every direct-path entry i, HPKE.deriveKeyPair derives the
     //       same public key the committer wrote into update_path.nodes[i].
     // ---------------------------------------------------------------------
-    console.log('# TreeKEM vs IETF treekem.json (cs=0x0002)');
+    console.log('# TreeKEM vs IETF treekem.json (cs=0x0007)');
     {
         const v = require(path.join(__dirname, 'vectors', 'mls', 'treekem.json'));
-        const ours = v.filter((t) => t.cipher_suite === 2);
+        const ours = v.filter((t) => t.cipher_suite === 7);
         let totalUpdatePaths = 0;
         for (const tc of ours) {
             const treeBytes = new Uint8Array(Buffer.from(tc.ratchet_tree, 'hex'));

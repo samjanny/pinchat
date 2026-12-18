@@ -179,7 +179,7 @@ async function main() {
         assert(group.epoch === 0n, 'fresh group is at epoch 0');
         assert(group.groupId instanceof Uint8Array && group.groupId.length === 32,
             'groupId defaulted to 32 random bytes');
-        assert(group.epochSecrets.epochAuthenticator.length === 32,
+        assert(group.epochSecrets.epochAuthenticator.length === 48,
             'epoch 0 steady-state secrets derived');
         assert(
             ['joinerSecret', 'welcomeSecret', 'epochSecret',

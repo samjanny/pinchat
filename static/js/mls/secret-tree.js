@@ -58,7 +58,7 @@
     /**
      * Derive every node secret in the secret tree. Returns an array
      * indexed by node index, of length `nodeWidth(nLeaves)`. Each entry
-     * is a 32-byte Uint8Array; blank tree positions still have a
+     * is a 48-byte Uint8Array; blank tree positions still have a
      * secret (the secret tree has no blanks).
      */
     async function buildSecretTree(encryptionSecret, nLeaves) {

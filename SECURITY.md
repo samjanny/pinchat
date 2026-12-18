@@ -44,7 +44,7 @@ We consider adversaries with the following capabilities:
 - Can record ciphertext for future analysis
 - Cannot modify traffic in transit
 
-**Mitigation**: TLS transport encryption + E2E encryption renders captured traffic undecryptable. TLS is 1.2 or 1.3: when the relay terminates TLS itself it uses rustls's defaults, which accept both and offer only forward-secret AEAD cipher suites; behind a reverse proxy the proxy decides (the nginx settings in docs/reverse-proxy.md accept TLS 1.2 clients).
+**Mitigation**: TLS transport encryption + E2E encryption renders captured traffic undecryptable. A relay that terminates TLS itself accepts TLS 1.3 only (its rustls is built without TLS 1.2), with forward-secret AEAD cipher suites and two key exchange groups: the hybrid post-quantum `X25519MLKEM768` and `secp384r1`. X25519 and secp256r1 are not offered on their own (measured: a client offering only one of them gets a handshake failure). Behind a reverse proxy the proxy decides: the nginx settings in docs/reverse-proxy.md accept TLS 1.2 clients and offer the hybrid groups and P-384.
 
 #### Active Network Adversary (MITM)
 - Can intercept and modify network traffic
@@ -137,14 +137,16 @@ URL format: https://host/c/{room_id}#key={base64url_encoded_key}
 
 ### Identity Key Storage
 
-ECDSA P-256 keypairs that authenticate each Double Ratchet DH header
+ECDSA P-384 keypairs that authenticate each Double Ratchet DH header
 are persisted client-side in IndexedDB under the database name
 `pinchat_identity_v1` (object store `keys`). There is one keypair per
 room, stored under the key `room:` followed by the hex SHA-256 of the room
 ID, so the database does not list room IDs in clear. Entries carry a
 `version` field and an absolute `expiresAt` timestamp (24 h from creation,
 the longest room TTL). Expired entries are deleted the next time a chat
-page asks for an identity. Releases up to v0.9.2 kept a single entry under
+page asks for an identity, and so are entries of an older schema version:
+version 1 (releases up to v0.9.4) held P-256 keypairs, which are deleted
+and never loaded. Releases up to v0.9.2 kept a single entry under
 the key `identity` and used it for every room; that entry is deleted on
 first use and never read.
 
@@ -225,9 +227,9 @@ IVs are generated using CSPRNG and never reused within a key's lifetime.
 ### Asymmetric Key Exchange
 
 **Algorithm**: ECDH (Elliptic Curve Diffie-Hellman)
-- Curve: P-256 (NIST secp256r1)
-- Key Size: 256 bits
-- Output: 256-bit shared secret
+- Curve: P-384 (NIST secp384r1)
+- Key Size: 384 bits
+- Output: 384-bit shared secret (the x-coordinate), turned into 256-bit root and chain keys by HKDF-SHA256
 
 **Usage**:
 - Initial key exchange (handshake)
@@ -238,16 +240,16 @@ IVs are generated using CSPRNG and never reused within a key's lifetime.
 - Key Agreement: Both parties derive identical shared secret
 
 **Implementation Notes**:
-- P-256 chosen for WebCrypto API compatibility
-- X25519 preferred but not natively supported in browsers
+- P-384 is implemented natively by WebCrypto in every supported browser, so the client needs no cryptographic library
+- Up to v0.9.4 the curve was P-256. See "Curve Choice" below for why it changed and for what the change does not cover
 - Keys marked non-extractable after import
 
 ### Digital Signatures
 
 **Algorithm**: ECDSA (Elliptic Curve Digital Signature Algorithm)
-- Curve: P-256 (NIST secp256r1)
-- Hash: SHA-256
-- Signature Size: 64 bytes, IEEE P1363 encoding (`r || s`, 32 bytes each), which is what WebCrypto produces and verifies; not DER
+- Curve: P-384 (NIST secp384r1)
+- Hash: SHA-384
+- Signature Size: 96 bytes, IEEE P1363 encoding (`r || s`, 48 bytes each), which is what WebCrypto produces and verifies; not DER
 
 **Usage**:
 - Identity key authentication
@@ -260,6 +262,49 @@ IVs are generated using CSPRNG and never reused within a key's lifetime.
 **Implementation Notes**:
 - Private key made non-extractable after generation
 - Public key remains extractable for peer transmission
+
+### Curve Choice
+
+Every elliptic-curve operation of the end-to-end protocols is on P-384:
+the 1:1 handshake, the Double Ratchet, the identity signatures, and the
+group protocol, which uses MLS ciphersuite 0x0007
+(`MLS_256_DHKEMP384_AES256GCM_SHA384_P384`: DHKEM(P-384, HKDF-SHA384),
+AES-256-GCM, SHA-384, ECDSA P-384). Releases up to v0.9.4 used P-256 and,
+for groups, ciphersuite 0x0002 with AES-128-GCM.
+
+**Why.** Advisories published in December 2026 told operators to leave the
+256-bit elliptic curves (P-256 and the Curve25519 family) and, where an
+elliptic curve stays in use, to use P-384 or larger. No attack on a 256-bit
+curve had been published when this was written. The change was made
+because it costs the client nothing but a few hundred bytes per handshake:
+P-384 is native to WebCrypto everywhere.
+
+**No interoperability with the old curve.** A client of this release
+refuses a P-256 peer: the 1:1 handshake envelope is version 3 and a version
+2 envelope is rejected by number, an envelope that claims version 3 with
+65-byte keys is rejected on the key width, and a group refuses a KeyPackage
+or a Welcome of another ciphersuite. Rooms live 24 hours at most and the
+client is served by the site, so there is no population of old clients to
+keep talking to.
+
+**What this is not.** P-384 is an elliptic curve. It is not post-quantum:
+a large quantum computer breaks it as it breaks P-256. A hybrid key
+exchange with ML-KEM is the next step and is not in this release.
+
+**What still uses P-256.** The signature of the release manifest that the
+browser extension verifies (see "Client-Side Integrity Verification") is
+ECDSA P-256 under the key built into the published extension. Replacing it
+needs a new signing key and a new extension release, and is planned
+separately. Until then the integrity check of the extension rests on a
+256-bit curve.
+
+**What the invite link already covers.** A broken curve alone does not open
+a recorded conversation. In a 1:1 room the handshake public keys travel
+inside AES-256-GCM under the bootstrap key of the invite link, and the root
+key comes from the shared secret of those keys; in a group the PSK derived
+from the link enters every epoch. An attacker needs the link as well as the
+recorded traffic. The curve is what protects past messages against someone
+who obtains the link later.
 
 ### Key Derivation
 
@@ -302,7 +347,7 @@ CK_{n+1} = HMAC-SHA256(CK_n, "ChainRatchet")
 - One-way: Cannot derive CK_n from CK_{n+1}
 - Independence: Compromise of MK_n does not reveal MK_{n+1}
 
-### SAS Generation (v4, current)
+### SAS Generation (v5, current)
 
 **Algorithm**: HKDF-SHA256
 - Output: 96 bits (16 emoji from a 64-character alphabet, 6 bits per emoji)
@@ -310,21 +355,25 @@ CK_{n+1} = HMAC-SHA256(CK_n, "ChainRatchet")
 
 **Input binding**:
 ```
-IKM        = sorted(Identity_PubKey_A_raw || Identity_PubKey_B_raw)   // 130 bytes for P-256
+IKM        = sorted(Identity_PubKey_A_raw || Identity_PubKey_B_raw)   // 194 bytes for P-384
 BLOCK_x    = Handshake_PubKey_x_raw || Ratchet_PubKey_x_raw           // both live ECDH keys, side x
 transcript = SHA-256( sorted(BLOCK_A, BLOCK_B) )
-salt       = roomId || "pinchat-sas-v4"                               // fixed for the room
-info       = "SAS-display-v4" || transcript                           // session binding
+salt       = roomId || "pinchat-sas-v5"                               // fixed for the room
+info       = "SAS-display-v5" || transcript                           // session binding
 ```
 
-**What changed vs v3 (handshake v2 key separation)**: v3 bound a single
-ephemeral ECDH key per side. Handshake v2 uses two ephemeral keys per side
-(a handshake key that derives S and is destroyed, and a ratchet key that
-becomes the Double Ratchet DHs), so v4 folds BOTH into the transcript. The
-out-of-band code now authenticates the entire v2 handshake: any substitution
+**What changed vs v4 (P-384)**: nothing in the derivation. v5 runs it over
+the P-384 keys of handshake v3 (97-byte keys instead of 65) under new
+labels, so a v4 code and a v5 code can never be equal.
+
+**What v4 changed vs v3 (handshake key separation)**: v3 bound a single
+ephemeral ECDH key per side. Since handshake v2 there are two ephemeral keys
+per side (a handshake key that derives S and is destroyed, and a ratchet key
+that becomes the Double Ratchet DHs), so the transcript folds in BOTH. The
+out-of-band code authenticates the entire handshake: any substitution
 or corruption of either key on either side changes the SAS.
 
-**What changed vs v2 (audit H1)**: v2 derived the SAS from the identity
+**What v3 changed vs v2 (audit H1)**: v2 derived the SAS from the identity
 keys and roomId only. Both inputs are known to the relay BEFORE the
 handshake starts, so a malicious relay running a double MITM could
 grind two attacker-chosen identity keypairs OFFLINE until
@@ -349,8 +398,8 @@ this in two ways:
   verdict bound to the verified key: confirming a code records the peer
   identity key it was computed for, a later handshake that presents the
   same key comes up verified, and any other key forces re-verification.
-- *Domain-separated.* The `"pinchat-sas-v4"` salt tag and the
-  `"SAS-display-v4"` info prefix separate this derivation from any
+- *Domain-separated.* The `"pinchat-sas-v5"` salt tag and the
+  `"SAS-display-v5"` info prefix separate this derivation from any
   other use of the same key material.
 - *Symmetric.* Identity keys and ephemeral keys are each sorted
   lexicographically before concatenation/hashing, so both peers derive
@@ -408,14 +457,14 @@ two-sided birthday search over attacker-chosen identity keys, fully
 precomputable offline against the v2 inputs (both are known to the
 relay before the handshake). The ECDSA-keygen cost argument above
 mitigates but does not eliminate that search within the 24h identity
-TTL. v3 (since superseded by v4, see above) therefore binds the live handshake transcript AND
+TTL. v3 (since superseded by v4 and v5, see above) therefore binds the live handshake transcript AND
 widens the output to 96 bits. This section is retained as the record
 of the v0.3.x design.
 
 **Why HKDF and not PBKDF2 (rationale, deferred-audit response):**
 PBKDF2 is a *password stretcher*. It is the correct tool when the input
 is a low-entropy human-chosen secret and the goal is to make brute force
-expensive. The SAS inputs are uniformly-random P-256 public keys - high
+expensive. The SAS inputs are uniformly-random elliptic-curve public keys - high
 entropy, zero password character - and the goal is deterministic
 display-byte derivation. HKDF is the keyed-PRF construction designed
 for exactly this. The pre-v0.3.0 path used PBKDF2 with 100 000 iterations,
@@ -555,7 +604,7 @@ Short Authentication String (SAS) verification is the mechanism by which users c
 
 **If SAS is skipped:** the chat is encrypted, but not authenticated against the server operator. The server (or anyone with full relay access) could have substituted both parties' identity public keys with its own at the ECDH exchange step, establishing a session it can decrypt. The ECDSA signatures on the DH ratchet keys only prove self-consistency of those keys - they do not prove ownership by the expected human peer. Only SAS ties the cryptographic identity to a real-world identity.
 
-**SAS verdict binding:** confirming a code records the 65-byte peer identity public key that code was computed for (`IdentityKeyManager.markSASVerified`). The verdict is not a flag: `isSASVerified()` holds only while the peer presents those same bytes. Every completed handshake is judged against them, however the previous session ended (a relay-forged `userleft`/`userjoined`, a handshake timeout, a reconnect or a failed handshake), so none of those can carry "verified" over to a different identity key. A different key after a verification produces an explicit identity-change warning, locks the composer, keeps inbound ciphertext in quarantine as for a first verification, and refuses "skip" until the user confirms the new code or declares a mismatch. Up to v0.9.2 the verdict was a boolean, and a handshake timer left armed by a discarded attempt let a relay that knew the link tear down a verified session without arming the identity comparison; the next handshake, answered with the relay's own identity key, came up "verified" (audit C-F1). Handshake timers are now stopped with the attempt they belong to, and a timer that fires for an attempt that is no longer current does nothing.
+**SAS verdict binding:** confirming a code records the 97-byte peer identity public key that code was computed for (`IdentityKeyManager.markSASVerified`). The verdict is not a flag: `isSASVerified()` holds only while the peer presents those same bytes. Every completed handshake is judged against them, however the previous session ended (a relay-forged `userleft`/`userjoined`, a handshake timeout, a reconnect or a failed handshake), so none of those can carry "verified" over to a different identity key. A different key after a verification produces an explicit identity-change warning, locks the composer, keeps inbound ciphertext in quarantine as for a first verification, and refuses "skip" until the user confirms the new code or declares a mismatch. Up to v0.9.2 the verdict was a boolean, and a handshake timer left armed by a discarded attempt let a relay that knew the link tear down a verified session without arming the identity comparison; the next handshake, answered with the relay's own identity key, came up "verified" (audit C-F1). Handshake timers are now stopped with the attempt they belong to, and a timer that fires for an attempt that is no longer current does nothing.
 
 **A confirmation names its code:** the "They match" button passes the code the modal is showing, and a confirmation is accepted only for the code on screen. If the session, and with it the code, changes while a decision is outstanding (for example because the relay tore the session down and another handshake replaced it), the modal and the chat both say that the code changed, and the next confirmation asks once more, naming the code now shown. Up to v0.9.2 the click verified whatever session was current when it arrived (audit C-F3).
 
@@ -911,7 +960,7 @@ Step 5 is still a separate fetch. For scripts that does not matter, because step
 | Component | Algorithm | Purpose |
 |-----------|-----------|---------|
 | Hash Algorithm | SHA-256 | File integrity verification |
-| Signature Algorithm | ECDSA P-256 | Hash list authentication |
+| Signature Algorithm | ECDSA P-256 (not yet moved to P-384, see "Curve Choice") | Hash list authentication |
 | Key Distribution | Embedded in extension | Trust anchor for signature verification |
 
 #### Security Properties

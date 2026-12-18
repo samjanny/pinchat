@@ -2,7 +2,7 @@
 
 /**
  * Cross-check secret-tree.js against IETF secret-tree.json for
- * cipher_suite = 2.
+ * cipher_suite = 7.
  *
  * Per entry, the vector gives:
  *   - encryption_secret    : the key-schedule output (tree root)
@@ -43,11 +43,11 @@ function hex(u8) {
 }
 
 async function main() {
-    const cs2 = VECTORS.filter((x) => x.cipher_suite === 2);
-    console.log(`# secret-tree - cipher_suite=2 (${cs2.length} trees)`);
+    const cs7 = VECTORS.filter((x) => x.cipher_suite === 7);
+    console.log(`# secret-tree - cipher_suite=7 (${cs7.length} trees)`);
 
-    for (let ei = 0; ei < cs2.length; ei += 1) {
-        const v = cs2[ei];
+    for (let ei = 0; ei < cs7.length; ei += 1) {
+        const v = cs7[ei];
         const encSecret = hexDecode(v.encryption_secret);
         const nLeaves = v.leaves.length;
 

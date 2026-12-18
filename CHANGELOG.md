@@ -4,6 +4,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the repository-local commit dates; entries are curated for user-visible impact
 rather than being a 1:1 mirror of `git log`.
 
+## [Unreleased]
+
+### Changed - P-384 replaces P-256 in the end-to-end protocols
+
+Advisories of December 2026 told operators to leave the 256-bit elliptic
+curves. No attack had been published; P-384 is native to WebCrypto in every
+supported browser, so the client moved without taking on a library. This
+is a change of curve, not post-quantum cryptography: a hybrid key exchange
+with ML-KEM is a later step.
+
+- **1:1 chats.** The handshake envelope is version 3: the layout of version
+  2 with P-384 keys (97 bytes), a 96-byte ECDSA signature with SHA-384 and
+  the transcript tag `pinchat-handshake-v3`. The shared secret is the
+  48-byte x-coordinate; root and chain keys are derived from it with
+  HKDF-SHA256 as before and stay 256 bits. The Double Ratchet rotates P-384
+  keys, and the header signature tag is `pinchat-drheader-v3`. The SAS is
+  v5: the v4 derivation over the P-384 keys, under new labels.
+- **Identity keys.** Per-room ECDSA P-384 keypairs. Stored P-256 identities
+  (schema version 1) are deleted the first time a chat page asks for an
+  identity, and never loaded.
+- **Group chats.** MLS ciphersuite 0x0007
+  (MLS_256_DHKEMP384_AES256GCM_SHA384_P384) replaces 0x0002: DHKEM(P-384,
+  HKDF-SHA384), AES-256-GCM instead of AES-128-GCM, SHA-384 for every hash
+  and MAC of RFC 9420, ECDSA P-384 with the same canonical low-S profile.
+  Checked against the IETF vectors of ciphersuite 7. `p256.js` is now
+  `p384.js`. The invite-link PSK stays 32 bytes; the creator-key pin, the
+  commit reference and the bootstrap proof stay SHA-256.
+- **No fallback.** A client refuses a version 1 or 2 handshake by number, a
+  version 3 envelope with keys of another width, and a KeyPackage or
+  Welcome of another ciphersuite. Two people in one room need the same
+  release, which a reload gives them.
+- **Relay.** The header caps of a 1:1 message go from 100 to 140 characters
+  for `dh` and `sig` (130 and 128 with P-384). The KeyPackage reference the
+  relay computes and checks is the SHA-384 RefHash, 64 base64url characters
+  instead of 43. Relay and client have to be deployed together, as one
+  image does: a v0.9.4 relay refuses the longer header fields and
+  references of this client, and this relay refuses the group references
+  of a v0.9.4 client.
+- **TLS when the relay terminates it itself.** Only `X25519MLKEM768` and
+  `secp384r1` are offered for the key exchange; X25519 and secp256r1 alone
+  are refused. This was already TLS 1.3 only (SECURITY.md said otherwise
+  and is corrected). docs/reverse-proxy.md now gives the nginx setting for
+  the same groups and says which certificate keys to use.
+- **Tests.** Wycheproof ECDSA P-384 / SHA-384 and HKDF-SHA384 vectors
+  replace the P-256 file. Two new tests that need browsers and are not in
+  CI: `tests/crypto-browser/run.js` runs a 1:1 session and an MLS group in
+  the WebCrypto of Chromium and Firefox, and `tests/relay-browser/run.js`
+  has the real pages talk through the relay built from the tree, in a 1:1
+  room and in a group of three.
+- **A peer on another release.** There is no fallback, so the chat page now
+  says which side has to reload when the other participant speaks another
+  handshake version.
+
+### Security - serde_json 1.0.157
+
+serde_json goes from 1.0.145 to 1.0.157, for three advisories published on
+2026-12-06 (RUSTSEC-2026-0649, -0650, -0659); one of them is a stack
+overflow when a `Value` is parsed from untrusted input, and the relay parses
+JSON from its clients. Only the lock file changes. The new version formats
+numbers with the `zmij` crate instead of `ryu`, which is why a package is
+added. `cargo audit` reports no vulnerability again.
+
+Not changed: the signature of the release manifest that the extensions
+verify is still ECDSA P-256 under the key built into the published
+extensions. Replacing it needs a new signing key and an extension release.
+
+This changes files under `static/`: the manifest has to be signed again
+before the release.
+
 ## [2026-11-27] - v0.9.4, extensions 1.8.0
 
 ### Changed - the extensions read the latest signed manifest

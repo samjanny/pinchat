@@ -21,10 +21,10 @@
  *   - ConfirmedTranscriptHashInput is serialize(wire_format ||
  *     FramedContent || signature) - i.e. the AuthenticatedContent minus
  *     the trailing `opaque<V>` confirmation_tag.
- *   - The MAC is HMAC-SHA256 with the current epoch's confirmation_key.
+ *   - The MAC is HMAC-SHA384 with the current epoch's confirmation_key.
  *   - In the interim hash, confirmation_tag is wrapped as `opaque<V>` -
- *     a single-byte varint length prefix (0x20) followed by the 32
- *     HMAC-SHA256 output bytes.
+ *     a single-byte varint length prefix (0x30) followed by the 48
+ *     HMAC-SHA384 output bytes.
  *
  * This module hands both hash derivations and the confirmation_tag
  * computation. It expects the caller to have already serialized
@@ -54,16 +54,17 @@
         return webcrypto.subtle;
     }
 
-    async function sha256(data) {
-        return new Uint8Array(await getSubtle().digest('SHA-256', data));
+    // The ciphersuite hash: SHA-384 for 0x0007.
+    async function hash(data) {
+        return new Uint8Array(await getSubtle().digest('SHA-384', data));
     }
 
     /**
-     * Compute confirmation_tag = HMAC-SHA256(confirmation_key,
+     * Compute confirmation_tag = HMAC-SHA384(confirmation_key,
      *                                        confirmed_transcript_hash).
      */
     async function confirmationTag(confirmationKey, confirmedTranscriptHash) {
-        return HPKE.hmacSha256(confirmationKey, confirmedTranscriptHash);
+        return HPKE.hmac(confirmationKey, confirmedTranscriptHash);
     }
 
     /**
@@ -78,7 +79,7 @@
      * produces these bytes.
      */
     async function confirmedTranscriptHash(interimTranscriptHashPrev, confirmedTranscriptHashInputBytes) {
-        return sha256(Codec.concatBytes([interimTranscriptHashPrev, confirmedTranscriptHashInputBytes]));
+        return hash(Codec.concatBytes([interimTranscriptHashPrev, confirmedTranscriptHashInputBytes]));
     }
 
     /**
@@ -91,14 +92,14 @@
         const encoder = new Codec.Encoder();
         encoder.writeBytes(confirmedTranscriptHashValue);
         encoder.writeOpaque(confirmationTagValue);
-        return sha256(encoder.bytes());
+        return hash(encoder.bytes());
     }
 
     /**
      * Convenience: apply a full Commit transition to the transcript
      * chain. Inputs:
-     *   - interimTranscriptHashPrev : 32 bytes
-     *   - confirmationKey           : 32 bytes (this epoch's)
+     *   - interimTranscriptHashPrev : 48 bytes
+     *   - confirmationKey           : 48 bytes (this epoch's)
      *   - confirmedInputBytes       : bytes of ConfirmedTranscriptHashInput
      *
      * Returns {confirmedTranscriptHashAfter, confirmationTag,
@@ -116,7 +117,7 @@
     }
 
     return Object.freeze({
-        sha256,
+        hash,
         confirmationTag,
         confirmedTranscriptHash,
         interimTranscriptHash,

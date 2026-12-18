@@ -114,7 +114,7 @@ async function runTests() {
         // Mirrors identity.js IdentityKeyManager.generateIdentityKey():
         // private key generated with extractable=false.
         const kp = await subtle.generateKey(
-            { name: 'ECDSA', namedCurve: 'P-256' },
+            { name: 'ECDSA', namedCurve: 'P-384' },
             false, /* non-extractable */
             ['sign', 'verify']
         );
@@ -211,7 +211,7 @@ async function runTests() {
         let publicExportSucceeded = false;
         try {
             const pub = await subtle.exportKey('raw', kp.publicKey);
-            publicExportSucceeded = pub.byteLength === 65; // uncompressed P-256
+            publicExportSucceeded = pub.byteLength === 97; // uncompressed P-384
             console.log(`  Public exportKey succeeded: ${pub.byteLength} bytes`);
         } catch (e) {
             console.log(`  Public exportKey failed (unexpected): ${e.message}`);
@@ -230,7 +230,7 @@ async function runTests() {
 
             const previousKey = mgr.peerIdentityPublicKey;
             const previousRaw = new Uint8Array(mgr.peerIdentityPublicKeyRaw);
-            const offCurve = new Uint8Array(65);
+            const offCurve = new Uint8Array(97);
             offCurve[0] = 0x04;
             let rejected = false;
             try {
@@ -583,6 +583,17 @@ async function runTests() {
 
             const roomA = '0a0a0a0a-0000-4000-8000-00000000000a';
             const roomB = '0b0b0b0b-0000-4000-8000-00000000000b';
+            // Unexpired per-room entries written by v0.9.4 and earlier hold
+            // P-256 keypairs under schema version 1: one for room A itself,
+            // one for a room that is not reopened.
+            const entryKeyA = 'room:' + require('crypto')
+                .createHash('sha256').update(roomA).digest('hex');
+            for (const key of [entryKeyA, 'room:other-p256']) {
+                store.set(key, {
+                    version: 1, privateKey: legacy.privateKey, publicKey: legacy.publicKey,
+                    createdAt: now, expiresAt: now + 60 * 60 * 1000,
+                });
+            }
             const a1 = await raw(await fresh().generateIdentityKeypair(roomA));
             const a2 = await raw(await fresh().generateIdentityKeypair(roomA));
             const b1 = await raw(await fresh().generateIdentityKeypair(roomB));
@@ -595,6 +606,9 @@ async function runTests() {
             assert.notStrictEqual(a1, legacyRaw, 'the legacy cross-room identity must not be reused');
             assert(!store.has('identity'), 'the legacy cross-room entry is deleted');
             assert(!store.has('room:expired'), 'expired entries are swept');
+            assert.strictEqual(a1.length, 2 * 97, 'the room identity is a 97-byte P-384 point');
+            assert(!store.has('room:other-p256'), 'unexpired P-256 entries of schema version 1 are swept');
+            assert.strictEqual(store.get(entryKeyA).version, 2, 'the P-256 entry of the reopened room is replaced');
             assert(![...store.keys()].some((k) => k.includes(roomA) || k.includes(roomB)),
                 'room IDs are not stored in clear as entry keys');
             assert.strictEqual(store.size, ephemeralBefore, 'an identity without a room is not persisted');

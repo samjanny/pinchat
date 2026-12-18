@@ -92,7 +92,7 @@ async function verifyOne(v, label, wrappedHex, rawPayloadHex, contentType) {
     assert(out.content.auth.signature.length > 0, `${label}: auth.signature recovered`);
     if (contentType === Framing.ContentType.COMMIT) {
         assert(
-            out.content.auth.confirmationTag && out.content.auth.confirmationTag.length === 32,
+            out.content.auth.confirmationTag && out.content.auth.confirmationTag.length === 48,
             `${label}: confirmation_tag recovered`
         );
     }
@@ -100,7 +100,7 @@ async function verifyOne(v, label, wrappedHex, rawPayloadHex, contentType) {
     // Verify signature via the reconstructed FramedContent.
     const groupContext = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         groupId: hexDecode(v.group_id),
         epoch: BigInt(v.epoch),
         treeHash: hexDecode(v.tree_hash),
@@ -151,7 +151,7 @@ async function verifyOne(v, label, wrappedHex, rawPayloadHex, contentType) {
 }
 
 async function main() {
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
 
     await verifyOne(v, 'application_priv', v.application_priv, v.application, Framing.ContentType.APPLICATION);
     await verifyOne(v, 'proposal_priv', v.proposal_priv, v.proposal, Framing.ContentType.PROPOSAL);

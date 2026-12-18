@@ -4,7 +4,7 @@
  * MLS Welcome / GroupInfo end-to-end test.
  *
  * Given welcome.json's {init_priv, key_package, signer_pub, welcome} tuple
- * for cipher_suite = 2, we exercise the full joiner code path:
+ * for cipher_suite = 7, we exercise the full joiner code path:
  *
  *   1. Unwrap the MLSMessage(mls_welcome) framing.
  *   2. Parse the Welcome struct; round-trip the bytes.
@@ -71,7 +71,7 @@ function bytesEqual(a, b) {
 async function main() {
     console.log('# Welcome end-to-end - welcome.json cs=2');
 
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
     const initPrivBytes = hexDecode(v.init_priv);
     const kpWrapped = hexDecode(v.key_package);
     const welcomeWrapped = hexDecode(v.welcome);
@@ -81,7 +81,7 @@ async function main() {
     const welFrame = MLSMessage.parseMLSMessage(welcomeWrapped);
     assert(welFrame.wireFormat === MLSMessage.WireFormat.MLS_WELCOME, 'wire_format == mls_welcome');
     const welcome = Welcome.parseWelcome(welFrame.body);
-    assert(welcome.cipherSuite === 0x0002, 'Welcome.cipher_suite == 0x0002');
+    assert(welcome.cipherSuite === 0x0007, 'Welcome.cipher_suite == 0x0007');
     assert(
         hex(Welcome.welcomeBytes(welcome)) === hex(welFrame.body),
         'Welcome body round-trips byte-for-byte'
@@ -101,7 +101,7 @@ async function main() {
     const gs = await Welcome.decryptGroupSecrets(
         myEntry.encryptedGroupSecrets, initPriv, kp.initKey, welcome.encryptedGroupInfo
     );
-    assert(gs.joinerSecret.length === 32, 'joiner_secret is 32 bytes');
+    assert(gs.joinerSecret.length === HPKE.Nh, 'joiner_secret is Nh (48) bytes');
     assert(gs.psks.length === 0, 'no PSKs in vector');
 
     // GroupSecrets round-trip
@@ -113,13 +113,13 @@ async function main() {
     );
 
     // Step 5-6: derive welcome_secret -> welcome_key/nonce.
-    const psk = new Uint8Array(32); // no PSKs
+    const psk = new Uint8Array(HPKE.Nh); // no PSKs: Nh zero bytes (RFC 9420 section 8)
     const welcomeSecret = await Welcome.deriveWelcomeSecret(gs.joinerSecret, psk);
     const { key: welcomeKey, nonce: welcomeNonce } = await Welcome.welcomeKeyNonce(welcomeSecret);
     assert(welcomeKey.length === HPKE.Nk, 'welcome_key is Nk bytes');
     assert(welcomeNonce.length === HPKE.Nn, 'welcome_nonce is Nn bytes');
 
-    // Step 7: AES-128-GCM decrypt encrypted_group_info.
+    // Step 7: AES-256-GCM decrypt encrypted_group_info.
     let giBytes;
     try {
         giBytes = await Welcome.openEncryptedGroupInfo(
@@ -133,8 +133,8 @@ async function main() {
 
     // Step 8: parse GroupInfo + verify signature.
     const gi = GroupInfo.parseGroupInfo(giBytes);
-    assert(gi.groupContext.cipherSuite === 0x0002, 'GroupInfo.group_context.cipher_suite == 0x0002');
-    assert(gi.confirmationTag.length === 32, 'confirmation_tag is 32 bytes');
+    assert(gi.groupContext.cipherSuite === 0x0007, 'GroupInfo.group_context.cipher_suite == 0x0007');
+    assert(gi.confirmationTag.length === HPKE.Nh, 'confirmation_tag is Nh (48) bytes');
 
     // GroupInfo round-trip
     const giRound = GroupInfo.groupInfoBytes(gi);

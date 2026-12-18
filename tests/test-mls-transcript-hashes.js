@@ -2,7 +2,7 @@
 
 /**
  * Cross-check the transcript-hashes module against the IETF
- * transcript-hashes.json reference vectors for cipher_suite = 2.
+ * transcript-hashes.json reference vectors for cipher_suite = 7.
  *
  * The vector gives us:
  *   - authenticated_content : serialized AuthenticatedContent
@@ -14,7 +14,7 @@
  *   - interim_transcript_hash_after
  *
  * We recover ConfirmedTranscriptHashInput by dropping the trailing
- * opaque<V> confirmation_tag (33 bytes = 1-byte varint length 0x20 + 32
+ * opaque<V> confirmation_tag (49 bytes = 1-byte varint length 0x30 + 48
  * HMAC-SHA256 bytes) from authenticated_content.
  */
 
@@ -45,23 +45,23 @@ function hex(u8) {
 }
 
 async function main() {
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
     if (!v) {
-        console.log('  FAIL no cipher_suite=2 entry');
+        console.log('  FAIL no cipher_suite=7 entry');
         process.exit(1);
     }
 
-    console.log(`# transcript-hashes - cipher_suite=2`);
+    console.log(`# transcript-hashes - cipher_suite=7`);
 
     const ac = hexDecode(v.authenticated_content);
     const confKey = hexDecode(v.confirmation_key);
     const itBefore = hexDecode(v.interim_transcript_hash_before);
 
-    // Strip the trailing opaque<V> confirmation_tag (33 bytes for SHA-256).
-    // MAC values in MLS are always opaque<V>; for our ciphersuite Nh=32, so
-    // the confirmation_tag on the wire is varint(32)=0x20 followed by 32
+    // Strip the trailing opaque<V> confirmation_tag (49 bytes for SHA-384).
+    // MAC values in MLS are always opaque<V>; for our ciphersuite Nh=48, so
+    // the confirmation_tag on the wire is varint(48)=0x30 followed by 48
     // HMAC output bytes.
-    const tagLen = 1 + 32;
+    const tagLen = 1 + 48;
     const confirmedInput = ac.slice(0, ac.length - tagLen);
 
     const { confirmedTranscriptHashAfter, confirmationTag, interimTranscriptHashAfter } =
@@ -73,9 +73,9 @@ async function main() {
         `got ${hex(confirmedTranscriptHashAfter)} want ${v.confirmed_transcript_hash_after}`
     );
 
-    // The confirmation_tag we compute must match the 32 bytes embedded in
+    // The confirmation_tag we compute must match the 48 bytes embedded in
     // authenticated_content (after the 1-byte varint length prefix).
-    const embeddedTag = ac.slice(ac.length - 32);
+    const embeddedTag = ac.slice(ac.length - 48);
     assert(
         hex(confirmationTag) === hex(embeddedTag),
         'confirmation_tag equals embedded MAC in authenticated_content',

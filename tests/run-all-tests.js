@@ -92,7 +92,7 @@ const TEST_SUITES = {
     wycheproof: {
         name: 'Wycheproof Vectors',
         file: 'test-wycheproof.js',
-        description: 'ECDSA P-256/SHA-256 + HKDF-SHA256 against vendored C2SP/wycheproof vectors'
+        description: 'ECDSA P-384/SHA-384 + HKDF-SHA256 against vendored C2SP/wycheproof vectors'
     },
     properties: {
         name: 'Property-Based',
@@ -117,7 +117,7 @@ const TEST_SUITES = {
     'mls-hpke': {
         name: 'MLS HPKE',
         file: 'test-mls-hpke.js',
-        description: 'DHKEM(P-256)+HKDF-SHA256+AES-128-GCM (RFC 9180)'
+        description: 'DHKEM(P-384)+HKDF-SHA384+AES-256-GCM (RFC 9180), HKDF-SHA384 against wycheproof vectors'
     },
     'mls-key-schedule': {
         name: 'MLS key schedule',
@@ -167,7 +167,7 @@ const TEST_SUITES = {
     'mls-treekem': {
         name: 'MLS TreeKEM path-secret chain',
         file: 'test-mls-treekem.js',
-        description: 'Native P-256 key recovery, HPKE DeriveKeyPair, path-secret derivation (RFC 9420 §7.5)'
+        description: 'Native P-384 key recovery, HPKE DeriveKeyPair, path-secret derivation (RFC 9420 §7.5)'
     },
     'mls-update-path': {
         name: 'MLS UpdatePath wire-format',

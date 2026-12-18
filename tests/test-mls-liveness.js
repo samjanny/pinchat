@@ -17,7 +17,7 @@ global.self = global;
 global.MLS = {
     Codec: require(path.join(MLS_DIR, 'codec.js')),
     TreeMath: require(path.join(MLS_DIR, 'tree-math.js')),
-    P256: require(path.join(MLS_DIR, 'p256.js')),
+    P384: require(path.join(MLS_DIR, 'p384.js')),
     CipherSuite: require(path.join(MLS_DIR, 'ciphersuite.js')),
     HPKE: require(path.join(MLS_DIR, 'hpke.js')),
     Signature: require(path.join(MLS_DIR, 'signature.js')),

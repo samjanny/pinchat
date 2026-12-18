@@ -4,7 +4,7 @@
  * Wycheproof test-vector harness for PinChat's WebCrypto wrappers.
  *
  * Coverage:
- *   - ECDSA P-256 / SHA-256 with P1363 (raw r||s) signature format.
+ *   - ECDSA P-384 / SHA-384 with P1363 (raw r||s) signature format.
  *     Drives `IdentityKeyManager.verify` against 260 Wycheproof cases
  *     covering: valid signatures, malleability/high-s, arithmetic edge
  *     cases, integer overflow attempts, malformed encodings, point at
@@ -70,7 +70,7 @@ function loadVectors(filename) {
     return JSON.parse(fs.readFileSync(full, 'utf8'));
 }
 
-// ── ECDSA P-256 / SHA-256 / P1363 ───────────────────────────────────────
+// ── ECDSA P-384 / SHA-384 / P1363 ───────────────────────────────────────
 //
 // Per-group setup: import the public key as a non-extractable ECDSA verify
 // key - same path the production `importPeerIdentityPublicKey` takes. Each
@@ -83,7 +83,7 @@ function loadVectors(filename) {
 // because Wycheproof represents both outcomes as a single field.
 
 async function runEcdsaWycheproof() {
-    const vectors = loadVectors('ecdsa_secp256r1_sha256_p1363_test.json');
+    const vectors = loadVectors('ecdsa_secp384r1_sha384_p1363_test.json');
     if (vectors.algorithm !== 'ECDSA') {
         throw new Error(`Unexpected algorithm: ${vectors.algorithm}`);
     }
@@ -95,7 +95,7 @@ async function runEcdsaWycheproof() {
 
     for (const group of vectors.testGroups) {
         // Wycheproof gives the public key in several encodings. We use the
-        // raw uncompressed form (65 bytes prefixed with 0x04) because that
+        // raw uncompressed form (97 bytes prefixed with 0x04) because that
         // matches what the production code receives over the wire (peer
         // identity raw export) and feeds into `importPeerIdentityPublicKey`.
         const pubRaw = hexToBytes(group.publicKey.uncompressed);
@@ -104,7 +104,7 @@ async function runEcdsaWycheproof() {
             pubKey = await webcrypto.subtle.importKey(
                 'raw',
                 pubRaw,
-                { name: 'ECDSA', namedCurve: 'P-256' },
+                { name: 'ECDSA', namedCurve: 'P-384' },
                 false,
                 ['verify'],
             );
@@ -309,7 +309,7 @@ function printSummary(label, r) {
     let allOk = true;
 
     const ecdsa = await runEcdsaWycheproof();
-    printSummary('ECDSA P-256 / SHA-256 (P1363)', ecdsa);
+    printSummary('ECDSA P-384 / SHA-384 (P1363)', ecdsa);
     if (ecdsa.failures.length > 0) allOk = false;
     // Sanity: at least some valid tests must have been run.
     assert.ok(ecdsa.totalValid > 0, 'ECDSA suite produced zero valid-class tests');

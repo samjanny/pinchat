@@ -2,7 +2,7 @@
 
 /**
  * Cross-check the MLS §5 labeled KDF / hash operations against the
- * IETF crypto-basics.json reference vectors for cipher_suite = 2.
+ * IETF crypto-basics.json reference vectors for cipher_suite = 7.
  *
  * Covers:
  *   - DeriveSecret        -> against crypto-basics.derive_secret
@@ -84,8 +84,8 @@ function rawToDerPreservingS(raw) {
         out.set(value, padded ? 3 : 2);
         return out;
     }
-    const r = integer(raw.subarray(0, 32));
-    const s = integer(raw.subarray(32));
+    const r = integer(raw.subarray(0, 48));
+    const s = integer(raw.subarray(48));
     const out = new Uint8Array(2 + r.length + s.length);
     out[0] = 0x30;
     out[1] = out.length - 2;
@@ -95,13 +95,13 @@ function rawToDerPreservingS(raw) {
 }
 
 async function main() {
-    const v = VECTORS.find((x) => x.cipher_suite === 2);
+    const v = VECTORS.find((x) => x.cipher_suite === 7);
     if (!v) {
-        console.log('  FAIL no cipher_suite=2 entry');
+        console.log('  FAIL no cipher_suite=7 entry');
         process.exit(1);
     }
 
-    console.log(`# crypto-basics - cipher_suite=2`);
+    console.log(`# crypto-basics - cipher_suite=7`);
 
     // --- DeriveSecret ---
     {
@@ -144,13 +144,32 @@ async function main() {
         const pubBytes = hexDecode(v.sign_with_label.pub);
         const privBytes = hexDecode(v.sign_with_label.priv);
         const content = hexDecode(v.sign_with_label.content);
-        const vectorSig = hexDecode(v.sign_with_label.signature);
+        const ietfSig = hexDecode(v.sign_with_label.signature);
         const label = v.sign_with_label.label;
 
         const pub = await Signature.importPublicKey(pubBytes);
+        // The IETF vector is a valid ECDSA signature, but nothing makes it
+        // low-S, and the PinChat profile accepts the low-S representative
+        // only. Check the published bytes with WebCrypto directly, then
+        // continue with the low-S form of the same signature.
+        const ietfRaw = Signature.derToRaw(Signature.normalizeDerLowS(ietfSig));
+        const vectorSig = Signature.normalizeDerLowS(ietfSig);
+        const ietfIsLowS = hex(vectorSig) === hex(ietfSig);
+        if (!ietfIsLowS) {
+            const curveOrder = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
+            const publishedRaw = new Uint8Array(ietfRaw);
+            publishedRaw.set(
+                bigIntToFixed(curveOrder - bytesToBigInt(ietfRaw.subarray(48)), 48), 48);
+            assert(await require('crypto').webcrypto.subtle.verify(
+                { name: 'ECDSA', hash: 'SHA-384' }, pub, publishedRaw,
+                Labeled.signContentBytes(label, content)) === true,
+            'IETF vector signature is valid ECDSA as published (high-S)');
+            assert(await Labeled.verifyWithLabel(pub, label, content, ietfSig) === false,
+                'PinChat profile rejects the high-S IETF vector signature as published');
+        }
         const verified = await Labeled.verifyWithLabel(pub, label, content, vectorSig);
         assert(verified === true,
-            `VerifyWithLabel("${label}") accepts IETF vector signature`);
+            `VerifyWithLabel("${label}") accepts the low-S form of the IETF vector signature`);
 
         // Tamper the content - verification must fail.
         const tampered = new Uint8Array(content);
@@ -193,7 +212,7 @@ async function main() {
         throws(() => Signature.derToRaw(longSequenceLength),
             'DER rejects non-minimal long-form SEQUENCE length');
 
-        // The vector's r starts below 0x80, so a leading zero is redundant.
+        // One more leading zero on r is redundant whatever r starts with.
         const rLen = vectorSig[3];
         const redundantRZero = new Uint8Array(vectorSig.length + 1);
         redundantRZero[0] = 0x30;
@@ -212,14 +231,14 @@ async function main() {
 
         // (r, n-s) is mathematically equivalent, but the PinChat profile
         // accepts only the low-S representative.
-        const order = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-        const lowS = bytesToBigInt(rawVectorSig.subarray(32));
+        const order = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
+        const lowS = bytesToBigInt(rawVectorSig.subarray(48));
         const highRaw = new Uint8Array(rawVectorSig);
-        highRaw.set(bigIntToFixed(order - lowS, 32), 32);
+        highRaw.set(bigIntToFixed(order - lowS, 48), 48);
         const highDer = rawToDerPreservingS(highRaw);
         const signContent = Labeled.signContentBytes(label, content);
         const mathematicallyValid = await require('crypto').webcrypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' }, pub, highRaw, signContent);
+            { name: 'ECDSA', hash: 'SHA-384' }, pub, highRaw, signContent);
         assert(mathematicallyValid === true,
             'high-S twin is mathematically valid ECDSA');
         assert(await Signature.verify(pub, signContent, highDer) === false,

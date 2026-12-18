@@ -4,28 +4,40 @@ Branch: `experimental-groups-custom`
 
 This branch implements **MLS (RFC 9420) + TreeKEM** from scratch, with no
 vendored cryptographic libraries. All secret-dependent cryptographic
-operations use the browser's WebCrypto API (HMAC-SHA256, ECDH/ECDSA P-256,
+operations use the browser's WebCrypto API (HMAC-SHA384, ECDH/ECDSA P-384,
 AES-GCM), which is already used by the 1:1 crypto path.
 
 ## Ciphersuite
 
 We commit to a single MLS ciphersuite:
 
-    0x0002 - MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+    0x0007 - MLS_256_DHKEMP384_AES256GCM_SHA384_P384
 
 Rationale: every primitive is already in the PinChat TCB, natively exposed
 through WebCrypto, and the ciphersuite is a first-class citizen of RFC 9420.
 See [`ciphersuite.js`](ciphersuite.js) for the full profile.
 
-RFC 9180 deterministic P-256 key derivation imports each candidate scalar as
+PinChat 0.9.4 and earlier used 0x0002
+(MLS_128_DHKEMP256_AES128GCM_SHA256_P256). The profile moved to P-384,
+SHA-384 and AES-256-GCM when the 256-bit curves were retired; a KeyPackage
+or a Welcome of another ciphersuite is refused. Everything RFC 9420 calls
+Hash or MAC now uses SHA-384 (`Labeled.hash`, `HPKE.hmac`), so secrets,
+transcript hashes, tree hashes, MACs and KeyPackage references are 48 bytes.
+Three PinChat values outside the RFC keep SHA-256 and 32 bytes, because
+their width is part of the invite link and of the relay transport
+(`Labeled.sha256`, `HPKE.hmacSha256`): the creator-key pin, the commit
+reference and the KeyPackage bootstrap proof. The displayed fingerprints
+are SHA-256 as well.
+
+RFC 9180 deterministic P-384 key derivation imports each candidate scalar as
 an opaque, non-extractable PKCS#8 WebCrypto key. Native ECDH derives the public
 x-coordinate and native ECDSA selects its public y-coordinate. The small
-[`p256.js`](p256.js) helper performs only public point decompression; secret
+[`p384.js`](p384.js) helper performs only public point decompression; secret
 scalars are never processed by hand-written JavaScript elliptic-curve
 arithmetic.
 
 PinChat further narrows the ciphersuite's ECDSA signature acceptance to
-canonical, completely consumed ASN.1 DER with P-256 scalars in range and a
+canonical, completely consumed ASN.1 DER with P-384 scalars in range and a
 low-S value. Generated signatures are normalized to low-S; received high-S
 signatures are rejected rather than normalized. This removes the equivalent
 `(r, s)` / `(r, n-s)` byte-level malleability from MLS authenticated and
@@ -49,7 +61,7 @@ are intentionally not interoperable.
 | [`tree-hash.js`](tree-hash.js)           |   ✅   | [`test-mls-tree-hash.js`](../../../tests/test-mls-tree-hash.js) (IETF vectors)               |
 | [`parent-hash.js`](parent-hash.js)       |   ✅   | [`test-mls-parent-hash.js`](../../../tests/test-mls-parent-hash.js) (round-trip + splice rejection) |
 | [`ratchet-tree.js`](ratchet-tree.js)     |   ✅   | [`test-mls-ratchet-tree.js`](../../../tests/test-mls-ratchet-tree.js) (IETF vectors)         |
-| [`p256.js`](p256.js)                     |   ✅   | [`test-mls-treekem.js`](../../../tests/test-mls-treekem.js) (native deterministic key recovery + IETF update-path vectors) |
+| [`p384.js`](p384.js)                     |   ✅   | [`test-mls-treekem.js`](../../../tests/test-mls-treekem.js) (native deterministic key recovery + IETF update-path vectors) |
 | [`tree-kem.js`](tree-kem.js)             |   ✅   | [`test-mls-treekem.js`](../../../tests/test-mls-treekem.js) (IETF vectors: 62 update_paths × DeriveSecret/path closure + commit_secret + keypair-pub matches across filtered direct path) |
 | [`group-context.js`](group-context.js)   |   ✅   | [`test-mls-key-package.js`](../../../tests/test-mls-key-package.js) (IETF vectors)           |
 | [`key-package.js`](key-package.js)       |   ✅   | [`test-mls-key-package.js`](../../../tests/test-mls-key-package.js) (IETF vectors)           |
@@ -64,12 +76,13 @@ are intentionally not interoperable.
 | [`private-message.js`](private-message.js) | ✅   | [`test-mls-private-message.js`](../../../tests/test-mls-private-message.js) (IETF end-to-end) |
 | [`group.js`](group.js)                   |   ✅   | [`test-mls-group.js`](../../../tests/test-mls-group.js) + [`test-mls-group-add.js`](../../../tests/test-mls-group-add.js) + [`test-mls-group-add-3leaf.js`](../../../tests/test-mls-group-add-3leaf.js) + [`test-mls-group-remove.js`](../../../tests/test-mls-group-remove.js) (N-leaf Add/Remove + PSK binding) |
 
-The codec matches RFC 9000 QUIC varint vectors; HKDF-SHA256 matches the
-RFC 5869 §A.1 vector; DHKEM is validated by Encap/Decap symmetry plus HPKE
-Seal/Open AEAD tamper tests. Key schedule, psk_secret, RefHash, and the
+The codec matches RFC 9000 QUIC varint vectors; HKDF-SHA384 matches the
+vendored Wycheproof `hkdf_sha384` vectors; DHKEM is validated by Encap/Decap
+symmetry plus HPKE Seal/Open AEAD tamper tests, and end to end by the IETF
+TreeKEM and Welcome vectors. Key schedule, psk_secret, RefHash, and the
 confirmed/interim transcript-hash chain are verified byte-for-byte against
 the IETF reference vectors in
-[`tests/vectors/mls/`](../../../tests/vectors/mls/) for ciphersuite 0x0002.
+[`tests/vectors/mls/`](../../../tests/vectors/mls/) for ciphersuite 0x0007.
 
 Ratchet trees are RFC 9420 full trees: the leaf count is always a power of
 two, an Add takes the leftmost blank leaf or doubles the tree, and a Remove
@@ -80,8 +93,9 @@ tree hashes and secret trees whenever the member count was not a power of
 two). The IETF `tree-math.json` vectors only contain power-of-two trees, so
 they could not detect that; the shape is now also checked against RFC 9420
 Appendix C and against `tree-operations.json` (Add, Update and Remove on
-trees whose wire length is not a full width, compared by tree bytes and tree
-hash). `psk_secret.json` is checked by composing the RFC 9420 section 8.4
+trees whose wire length is not a full width, compared by tree bytes; those
+vectors exist for ciphersuite 1 only, so their SHA-256 tree hashes are not
+compared, and the SHA-384 tree hash is pinned by `tree-validation.json`). `psk_secret.json` is checked by composing the RFC 9420 section 8.4
 derivation from the library primitives; PinChat itself never sends PSK
 identifiers (see the PSK bullet below).
 
@@ -101,6 +115,9 @@ The browser-facing flow runs entirely over MLS for group rooms:
 - **Bootstrap-key binding via PSK.** The URL fragment is HKDF-derived
   into a 32-byte PSK that's injected into every epoch transition
   (`KeySchedule.deriveEpoch.pskSecret` and `Welcome.deriveWelcomeSecret`).
+  It stays 32 bytes under SHA-384: it enters HKDF-Extract as input keying
+  material, whose length is free. A group without an invite PSK uses the
+  RFC default of Nh (48) zero bytes.
   Before the creator constructs an Add, the publisher must also attach
   an HMAC-SHA256 possession proof over the exact KeyPackage, authenticated
   group/creator pins, and stable relay sender ID. A peer without the URL

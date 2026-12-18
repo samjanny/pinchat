@@ -2,7 +2,7 @@
 
 /**
  * Cross-check tree-hash.js + nodes.js against the IETF tree-validation.json
- * reference vectors for cipher_suite = 2.
+ * reference vectors for cipher_suite = 7.
  *
  * For each vector entry:
  *   1. Parse the serialized `tree` into a vector<optional<Node>>.
@@ -41,11 +41,11 @@ function hex(u8) {
 }
 
 async function main() {
-    const cs2 = VECTORS.filter((v) => v.cipher_suite === 2);
-    console.log(`# tree-hash - cipher_suite=2 (${cs2.length} trees)`);
+    const cs7 = VECTORS.filter((v) => v.cipher_suite === 7);
+    console.log(`# tree-hash - cipher_suite=7 (${cs7.length} trees)`);
 
-    for (let i = 0; i < cs2.length; i += 1) {
-        const v = cs2[i];
+    for (let i = 0; i < cs7.length; i += 1) {
+        const v = cs7[i];
         const bytes = hexDecode(v.tree);
 
         // 1. Parse + round-trip. The wire form may omit trailing blanks;

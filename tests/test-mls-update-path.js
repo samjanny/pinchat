@@ -3,7 +3,7 @@
 /**
  * MLS UpdatePath wire-format round-trip test.
  *
- * For every cipher_suite=2 entry in treekem.json, parse each
+ * For every cipher_suite=7 entry in treekem.json, parse each
  * update_paths[i].update_path into the struct shape declared in nodes.js,
  * then re-serialize it and confirm byte equality with the source bytes.
  *
@@ -38,12 +38,12 @@ function hex(u8) {
 }
 
 function main() {
-    const cs2 = VECTORS.filter((v) => v.cipher_suite === 2);
-    console.log(`# update-path round-trip - cipher_suite=2 (${cs2.length} entries)`);
+    const cs7 = VECTORS.filter((v) => v.cipher_suite === 7);
+    console.log(`# update-path round-trip - cipher_suite=7 (${cs7.length} entries)`);
 
     let totalPaths = 0;
-    for (let i = 0; i < cs2.length; i += 1) {
-        const v = cs2[i];
+    for (let i = 0; i < cs7.length; i += 1) {
+        const v = cs7[i];
         for (let j = 0; j < v.update_paths.length; j += 1) {
             totalPaths += 1;
             const origHex = v.update_paths[j].update_path;

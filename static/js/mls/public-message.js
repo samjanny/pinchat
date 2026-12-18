@@ -5,7 +5,7 @@
  *       FramedContent content;
  *       FramedContentAuthData auth;
  *       select (FramedContent.sender.sender_type) {
- *           case member: MAC membership_tag;    // opaque<V>, HMAC-SHA256
+ *           case member: MAC membership_tag;    // opaque<V>, HMAC-SHA384
  *           case other:  struct {};
  *       };
  *   } PublicMessage;
@@ -33,7 +33,7 @@
  *
  *   membership_tag = MAC(membership_key, AuthenticatedContentTBM_bytes)
  *
- * where MAC is HMAC-SHA256 for ciphersuite 0x0002.
+ * where MAC is HMAC-SHA384 for ciphersuite 0x0007.
  */
 (function (root, factory) {
     if (typeof module !== 'undefined' && module.exports) {
@@ -167,7 +167,7 @@
 
     async function computeMembershipTag(membershipKey, wireFormat, content, auth, groupContextStruct) {
         const tbm = authenticatedContentTbmBytes(wireFormat, content, auth, groupContextStruct);
-        return HPKE.hmacSha256(membershipKey, tbm);
+        return HPKE.hmac(membershipKey, tbm);
     }
 
     async function verifyMembershipTag(membershipKey, wireFormat, content, auth, groupContextStruct, tag) {

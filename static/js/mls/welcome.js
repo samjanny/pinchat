@@ -32,7 +32,7 @@
  * Deriving the welcome AEAD keys:
  *   welcome_key   = ExpandWithLabel(welcome_secret, "key",   "", Nk)
  *   welcome_nonce = ExpandWithLabel(welcome_secret, "nonce", "", Nn)
- *   encrypted_group_info = AES-128-GCM_Seal(welcome_key, welcome_nonce,
+ *   encrypted_group_info = AES-256-GCM_Seal(welcome_key, welcome_nonce,
  *                                            aad="", GroupInfo_bytes)
  *
  * Welcome secrets are HPKE-encrypted to each joiner with:
@@ -251,8 +251,8 @@
      *   member_secret  = KDF.Extract(joiner_secret, psk_secret)
      *   welcome_secret = ExpandWithLabel(member_secret, "welcome", "", Nh)
      *
-     * `pskSecret` is 32 zero bytes when no PSKs are in play (PinChat
-     * default).
+     * `pskSecret` is Nh zero bytes when no PSK is in play (RFC 9420), or
+     * PinChat's 32-byte invite-link PSK.
      */
     async function deriveWelcomeSecret(joinerSecret, pskSecret) {
         const memberSecret = await HPKE.hkdfExtract(joinerSecret, pskSecret);
@@ -266,7 +266,7 @@
     }
 
     /**
-     * AES-128-GCM decrypt the welcome's encrypted_group_info blob with
+     * AES-256-GCM decrypt the welcome's encrypted_group_info blob with
      * the derived welcome_key / welcome_nonce. AAD is empty. Returns the
      * plaintext GroupInfo bytes (the caller decodes via GroupInfo.parseGroupInfo).
      */

@@ -96,7 +96,7 @@ async function attemptInitialChainRecovery(secret, isInitiator, peerIdentityRaw,
     await attackerId.importPeerIdentityPublicKey(peerIdentityRaw);
     const attacker = new DoubleRatchet(attackerId);
     const throwaway = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey', 'deriveBits'],
+        { name: 'ECDH', namedCurve: 'P-384' }, false, ['deriveKey', 'deriveBits'],
     );
 
     try {
@@ -137,7 +137,7 @@ async function encryptCustomEnvelope(bootstrapKey, senderEcdh, senderId, handsha
     combined.set(iv, 0);
     combined.set(ciphertext, iv.length);
     return {
-        version: 2,
+        version: senderEcdh.HANDSHAKE_VERSION,
         encryptedEnvelope: senderEcdh.arrayBufferToBase64url(combined),
         timestamp,
         nonce: senderEcdh.arrayBufferToBase64url(nonce),
@@ -338,7 +338,7 @@ async function testInvalidSignedPointDoesNotCommitPeerState() {
     const validHandshakeRaw = new Uint8Array(await webcrypto.subtle.exportKey(
         'raw', sender.handshakeKeyPair.publicKey,
     ));
-    const invalidRatchetRaw = new Uint8Array(65);
+    const invalidRatchetRaw = new Uint8Array(97);
     invalidRatchetRaw[0] = 0x04; // correct encoding shape, off-curve coordinates
     const malicious = await encryptCustomEnvelope(
         bootstrapKey, sender, BOB_ID, validHandshakeRaw, invalidRatchetRaw,
@@ -377,14 +377,38 @@ async function testDowngradeAndSchemaFailClosed() {
     await receiverId.generateIdentityKeypair();
     const receiver = new ECDHKeyExchange(bootstrapKey, receiverId);
     await receiver.generateKeypair();
+    // v1 (single keypair) and v2 (P-256) are both refused by number.
+    assert.strictEqual(message.version, 3, 'this release speaks handshake v3');
+    for (const olderVersion of [1, 2]) {
+        await assert.rejects(
+            () => receiver.decryptPublicKey(
+                message.encryptedEnvelope, ROOM, BOB_ID,
+                message.timestamp, message.nonce, olderVersion,
+            ),
+            /Unsupported handshake version/,
+        );
+        assertPeerStateEmpty(receiver, receiverId, `v${olderVersion} downgrade`);
+    }
+
+    // A peer that claims v3 but sends P-256 ephemeral keys (65-byte points)
+    // is refused on the key width, before any curve operation.
+    const p256Raw = async () => new Uint8Array(await webcrypto.subtle.exportKey(
+        'raw',
+        (await webcrypto.subtle.generateKey(
+            { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'],
+        )).publicKey,
+    ));
+    const p256Envelope = await encryptCustomEnvelope(
+        bootstrapKey, sender, BOB_ID, await p256Raw(), await p256Raw(),
+    );
     await assert.rejects(
         () => receiver.decryptPublicKey(
-            message.encryptedEnvelope, ROOM, BOB_ID,
-            message.timestamp, message.nonce, 1,
+            p256Envelope.encryptedEnvelope, ROOM, BOB_ID,
+            p256Envelope.timestamp, p256Envelope.nonce, p256Envelope.version,
         ),
-        /Unsupported handshake version/,
+        /invalid ephemeral public key encoding/,
     );
-    assertPeerStateEmpty(receiver, receiverId, 'v1 downgrade');
+    assertPeerStateEmpty(receiver, receiverId, 'P-256 keys in a v3 envelope');
 
     await assert.rejects(
         () => receiver.decryptPublicKey(
@@ -394,7 +418,7 @@ async function testDowngradeAndSchemaFailClosed() {
         /nonce length/,
     );
     assertPeerStateEmpty(receiver, receiverId, 'invalid nonce schema');
-    pass('v1 downgrade and malformed outer schema fail closed without mutation');
+    pass('v1/v2 downgrade, P-256 keys and malformed outer schema fail closed without mutation');
 }
 
 // ── Test 7: signature binds both ephemeral keys ──────────────────────────
@@ -422,9 +446,11 @@ async function testTranscriptSignatureBindsBothKeys() {
         combined.slice(12),
     ));
 
-    // Layout: version || u16(65) || handshake[65] || u16(65) || ratchet[65] ...
+    // Layout: version || u16(97) || handshake[97] || u16(97) || ratchet[97] ...
     // Mutate a coordinate byte (not the 0x04 encoding marker) in each key.
-    for (const [label, byteOffset] of [['handshake', 4], ['ratchet', 71]]) {
+    assert.strictEqual(plaintext[3], 0x04, 'handshake key starts at offset 3');
+    assert.strictEqual(plaintext[102], 0x04, 'ratchet key starts at offset 102');
+    for (const [label, byteOffset] of [['handshake', 4], ['ratchet', 103]]) {
         const tampered = plaintext.slice();
         tampered[byteOffset] ^= 0x01;
         const iv = webcrypto.getRandomValues(new Uint8Array(12));

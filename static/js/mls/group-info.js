@@ -4,7 +4,7 @@
  *   struct {
  *       GroupContext group_context;
  *       Extension extensions<V>;
- *       MAC confirmation_tag;           // opaque<V>, HMAC-SHA256 = 32 bytes
+ *       MAC confirmation_tag;           // opaque<V>, HMAC-SHA384 = 48 bytes
  *       uint32 signer;                   // leaf index of the signer
  *       // to-be-signed ends here
  *       opaque signature<V>;

@@ -70,7 +70,7 @@
             const leafNode = slot === null || slot === undefined
                 ? null
                 : slot.leaf;
-            return Labeled.sha256(leafHashInput(leafIndex, leafNode));
+            return Labeled.hash(leafHashInput(leafIndex, leafNode));
         }
 
         const parentNode = slot === null || slot === undefined
@@ -78,7 +78,7 @@
             : slot.parent;
         const leftHash  = await hashNode(tree, TreeMath.left(nodeIndex), nLeaves);
         const rightHash = await hashNode(tree, TreeMath.right(nodeIndex, nLeaves), nLeaves);
-        return Labeled.sha256(parentHashInput(parentNode, leftHash, rightHash));
+        return Labeled.hash(parentHashInput(parentNode, leftHash, rightHash));
     }
 
     /**

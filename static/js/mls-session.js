@@ -74,7 +74,12 @@
     const CREATOR_LEAF_INDEX = 0;
     const BOOTSTRAP_PIN_BYTES = 32;
     const BOOTSTRAP_PROOF_BYTES = 32;
+    // commit_ref and bootstrap_proof are PinChat transport values built on
+    // SHA-256. key_package_ref is the RFC 9420 KeyPackageRef, a RefHash with
+    // the ciphersuite hash, so its width follows the ciphersuite (48 bytes
+    // for SHA-384).
     const CORRELATION_REF_BYTES = 32;
+    const KEY_PACKAGE_REF_BYTES = MLS.HPKE.Nh;
     const MAX_GROUP_LEAVES = MLS.Group.MAX_GROUP_LEAVES || 20;
     const MAX_TREE_LEAVES = MLS.Group.MAX_TREE_LEAVES || 32;
     const MAX_PENDING_WELCOME_SENDERS = MAX_GROUP_LEAVES;
@@ -188,7 +193,7 @@
         return total;
     }
 
-    function decodeCorrelationRef(value, name) {
+    function decodeCorrelationRef(value, name, expectedBytes = CORRELATION_REF_BYTES) {
         if (typeof value !== 'string' || value.length === 0) {
             throw new Error(`mls-session: ${name} is missing`);
         }
@@ -200,11 +205,11 @@
                 `mls-session: ${name} is not valid base64url`,
             );
         }
-        if (decoded.length !== CORRELATION_REF_BYTES
+        if (decoded.length !== expectedBytes
             || base64UrlEncode(decoded) !== value) {
             throw validationMlsControlError(
                 `mls-session: ${name} must be a canonical `
-                + `${CORRELATION_REF_BYTES}-byte base64url value`,
+                + `${expectedBytes}-byte base64url value`,
             );
         }
         return decoded;
@@ -345,7 +350,7 @@
         );
         const kp = {
             version: 0x0001,
-            cipherSuite: 0x0002,
+            cipherSuite: MLS.Group.CIPHERSUITE,
             initKey: initKp.publicKeyBytes,
             leafNode: leaf,
             extensions: [],
@@ -662,7 +667,10 @@
          * LeafNode.signature_key. sender_id is deliberately absent.
          */
         async _authenticatedIdentity(signatureKey, leafIndex, myLeafIndex) {
-            if (!(signatureKey instanceof Uint8Array) || signatureKey.length !== 65) {
+            // Signature keys and HPKE keys are points of the same curve, so
+            // HPKE.Npk (97 bytes for P-384) is the signature key width too.
+            if (!(signatureKey instanceof Uint8Array)
+                || signatureKey.length !== MLS.HPKE.Npk) {
                 throw new Error('mls-session: invalid member signature_key');
             }
             const cacheKey = base64UrlEncode(signatureKey);
@@ -1048,7 +1056,9 @@
                 }
             }
             if (keyPackageRef !== null) {
-                decodeCorrelationRef(keyPackageRef, 'key_package_ref');
+                decodeCorrelationRef(
+                    keyPackageRef, 'key_package_ref', KEY_PACKAGE_REF_BYTES,
+                );
             }
             const commitEnvelope = {
                 type: 'mls',
@@ -1761,6 +1771,7 @@
             }
             const envelopeKeyPackageRef = decodeCorrelationRef(
                 envelope.key_package_ref, 'key_package_ref',
+                KEY_PACKAGE_REF_BYTES,
             );
             if (!equalBytes(envelopeKeyPackageRef, this._keyPackageRefBytes)) {
                 return false;
@@ -1961,6 +1972,7 @@
             }
             const envelopeKeyPackageRef = decodeCorrelationRef(
                 envelope.key_package_ref, 'key_package_ref',
+                KEY_PACKAGE_REF_BYTES,
             );
             if (!equalBytes(envelopeKeyPackageRef, this._keyPackageRefBytes)) {
                 return null;
@@ -2024,6 +2036,7 @@
                     || await this._availableKeyPackageRef(kpBytes);
                 decodeCorrelationRef(
                     keyPackageRef, 'admitted key_package_ref',
+                    KEY_PACKAGE_REF_BYTES,
                 );
                 candidateGroup = this.group.forkForPendingCommit();
                 const { commitMessage, welcomeMessage, addedLeafIndex } =

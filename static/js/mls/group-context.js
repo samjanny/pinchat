@@ -16,7 +16,7 @@
  * also hashed and embedded in SignWithLabel contexts for Commit-adjacent
  * signatures.
  *
- * We commit to `version = 0x0001` (mls10) and `cipher_suite = 0x0002`.
+ * We commit to `version = 0x0001` (mls10) and `cipher_suite = 0x0007`.
  * Other values will fail decode - defensive by design.
  */
 (function (root, factory) {
@@ -30,7 +30,7 @@
     'use strict';
 
     const PROTOCOL_VERSION_MLS10 = 0x0001;
-    const CIPHERSUITE_MLS_128_DHKEMP256_AES128GCM_SHA256_P256 = 0x0002;
+    const CIPHERSUITE_MLS_256_DHKEMP384_AES256GCM_SHA384_P384 = 0x0007;
 
     function writeGroupContext(encoder, ctx) {
         encoder.writeU16(ctx.version);
@@ -71,7 +71,7 @@
 
     return Object.freeze({
         PROTOCOL_VERSION_MLS10,
-        CIPHERSUITE_MLS_128_DHKEMP256_AES128GCM_SHA256_P256,
+        CIPHERSUITE_MLS_256_DHKEMP384_AES256GCM_SHA384_P384,
         writeGroupContext,
         readGroupContext,
         groupContextBytes,

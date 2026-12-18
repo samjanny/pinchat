@@ -1,5 +1,5 @@
 /**
- * PinChat MLS - public P-256 point helpers.
+ * PinChat MLS - public P-384 point helpers.
  *
  * TreeKEM's deterministic DHKEM DeriveKeyPair starts from a secret scalar,
  * but JavaScript must never multiply that scalar with hand-written BigInt
@@ -8,7 +8,7 @@
  * public x-coordinate.
  *
  * Recovering y from a public x-coordinate is ordinary point decompression:
- * P-256's field prime is 3 mod 4, so y = rhs^((p+1)/4) mod p. The two
+ * P-384's field prime is 3 mod 4, so y = rhs^((p+1)/4) mod p. The two
  * possible signs are returned to hpke.js, which selects the matching one
  * using native ECDSA sign/verify. Every BigInt operation in this module is
  * therefore performed only on public curve coordinates or fixed constants,
@@ -19,17 +19,22 @@
         module.exports = factory();
     } else {
         root.MLS = root.MLS || {};
-        root.MLS.P256 = factory();
+        root.MLS.P384 = factory();
     }
 })(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
-    const P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
-    const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+    // NIST P-384 (secp384r1) domain parameters, FIPS 186-5 / SEC 2.
+    const P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffffn;
+    const N = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
     const A = P - 3n;
-    const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
-    const GX = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
-    const GY = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
+    const B = 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefn;
+    const GX = 0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7n;
+    const GY = 0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fn;
+    // Width in bytes of a field element and of a scalar.
+    const COORD_LEN = 48;
+    // Uncompressed point: 0x04 || X || Y.
+    const POINT_LEN = 1 + 2 * COORD_LEN;
 
     function mod(value) {
         const reduced = value % P;
@@ -65,7 +70,7 @@
             remaining >>= 8n;
         }
         if (remaining !== 0n) {
-            throw new Error('p256: value does not fit requested width');
+            throw new Error('p384: value does not fit requested width');
         }
     }
 
@@ -79,10 +84,10 @@
     }
 
     function uncompressedPoint(x, y) {
-        const out = new Uint8Array(65);
+        const out = new Uint8Array(POINT_LEN);
         out[0] = 0x04;
-        writeBigUint(x, out, 1, 32);
-        writeBigUint(y, out, 33, 32);
+        writeBigUint(x, out, 1, COORD_LEN);
+        writeBigUint(y, out, 1 + COORD_LEN, COORD_LEN);
         return out;
     }
 
@@ -91,23 +96,23 @@
     }
 
     /**
-     * Return the two possible uncompressed P-256 points for a public
+     * Return the two possible uncompressed P-384 points for a public
      * x-coordinate. Throws when x is out of range or not on the curve.
      */
     function publicKeyCandidatesFromX(xBytes) {
-        if (!(xBytes instanceof Uint8Array) || xBytes.length !== 32) {
-            throw new Error('p256: x-coordinate must be 32 bytes');
+        if (!(xBytes instanceof Uint8Array) || xBytes.length !== COORD_LEN) {
+            throw new Error('p384: x-coordinate must be 48 bytes');
         }
         const x = bytesToBigInt(xBytes);
-        if (x >= P) throw new Error('p256: x-coordinate out of range');
+        if (x >= P) throw new Error('p384: x-coordinate out of range');
         const rhs = mod(multiply(square(x), x) + multiply(A, x) + B);
         const y = powPublic(rhs, (P + 1n) >> 2n);
         if (square(y) !== rhs) {
-            throw new Error('p256: x-coordinate is not on the curve');
+            throw new Error('p384: x-coordinate is not on the curve');
         }
         const negY = mod(-y);
         if (negY === y) {
-            throw new Error('p256: ambiguous point with zero y-coordinate');
+            throw new Error('p384: ambiguous point with zero y-coordinate');
         }
         return [
             uncompressedPoint(x, y),
@@ -122,6 +127,8 @@
         B,
         GX,
         GY,
+        COORD_LEN,
+        POINT_LEN,
         generatorBytes,
         publicKeyCandidatesFromX,
         bytesToBigInt,

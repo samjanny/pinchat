@@ -72,7 +72,7 @@ async function buildKeyPackage() {
     );
     const keyPackage = {
         version: 0x0001,
-        cipherSuite: 0x0002,
+        cipherSuite: 0x0007,
         initKey: initKp.publicKeyBytes,
         leafNode: leaf,
         extensions: [],

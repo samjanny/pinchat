@@ -88,14 +88,14 @@ async function setupPair() {
     await aliceIdent.importPeerIdentityPublicKey(bobIdPub);
     await bobIdent.importPeerIdentityPublicKey(aliceIdPub);
 
-    const sharedSecret = new Uint8Array(32);
+    const sharedSecret = new Uint8Array(48);  // P-384 shared x-coordinate
     webcrypto.getRandomValues(sharedSecret);
 
     const aliceKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey', 'deriveBits']
+        { name: 'ECDH', namedCurve: 'P-384' }, false, ['deriveKey', 'deriveBits']
     );
     const bobKp = await webcrypto.subtle.generateKey(
-        { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey', 'deriveBits']
+        { name: 'ECDH', namedCurve: 'P-384' }, false, ['deriveKey', 'deriveBits']
     );
 
     const alice = new DoubleRatchet(aliceIdent);
