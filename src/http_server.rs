@@ -118,6 +118,34 @@ impl Limits {
     }
 }
 
+/// The TLS provider of a relay that terminates TLS itself: the library's
+/// defaults, with the key exchange narrowed to two groups.
+///
+/// - `X25519MLKEM768`, the hybrid post-quantum group that current browsers
+///   offer first. A recorded handshake stays confidential while either half
+///   holds, so X25519 inside the hybrid is not what the session rests on.
+/// - `secp384r1`, for a client without the hybrid group.
+///
+/// The library's defaults also offer X25519 and secp256r1 alone. Both are
+/// 256-bit curves, and the guidance for elliptic curves moved to P-384 or
+/// larger in December 2026, so neither is offered on its own. Behind a
+/// reverse proxy the proxy chooses the groups: see docs/reverse-proxy.md.
+pub fn tls_crypto_provider() -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+    rustls::crypto::CryptoProvider {
+        kx_groups: vec![kx_group::X25519MLKEM768, kx_group::SECP384R1],
+        ..default_provider()
+    }
+}
+
+/// Make [`tls_crypto_provider`] the provider of every TLS configuration this
+/// process builds. Call it once, before the certificate is loaded. Returns
+/// false when another provider was installed first, in which case the
+/// narrowed key exchange is not in effect.
+pub fn install_tls_crypto_provider() -> bool {
+    tls_crypto_provider().install_default().is_ok()
+}
+
 /// Offer only HTTP/1.1 in the TLS handshake (see the module documentation).
 pub fn offer_http1_only(tls: &RustlsConfig) {
     let mut server_config = (*tls.get_inner()).clone();
@@ -323,6 +351,27 @@ mod tests {
     use super::*;
     use axum::routing::{get, post};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn the_relay_offers_the_hybrid_group_and_p384_and_no_256_bit_curve_alone() {
+        use rustls::NamedGroup;
+        let offered: Vec<NamedGroup> = tls_crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect();
+        assert_eq!(
+            offered,
+            vec![NamedGroup::X25519MLKEM768, NamedGroup::secp384r1],
+            "X25519 and secp256r1 are not offered on their own"
+        );
+        // Nothing else of the library's defaults is touched.
+        let defaults = rustls::crypto::aws_lc_rs::default_provider();
+        assert_eq!(
+            tls_crypto_provider().cipher_suites.len(),
+            defaults.cipher_suites.len()
+        );
+    }
 
     fn test_limits() -> Limits {
         Limits {

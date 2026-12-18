@@ -103,6 +103,47 @@ every site of the host: TLS 1.3 clients that offer ChaCha20 get it, those
 that offer only AES-GCM get AES-128-GCM, and TLS 1.2 clients get what they
 got before except that AES-128-GCM replaces AES-256-GCM.
 
+The proxy also chooses the key exchange of every browser connection. Offer
+the two hybrid post-quantum groups and P-384, and no 256-bit curve on its
+own. Like the cipher suites, set it in the `http` context:
+
+```nginx
+ssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:secp384r1;
+```
+
+The hybrid groups need nginx linked against OpenSSL 3.5 or later (see
+`nginx -V`). An older OpenSSL does not know their names: use `secp384r1`
+alone there, and run `nginx -t` after the change either way.
+
+A hybrid group protects a recorded connection while either of its halves
+holds, so X25519 inside `X25519MLKEM768` is not what the session rests on.
+Current browsers offer that group first; a client without it falls back to
+P-384. X25519 and secp256r1 are left out because advisories of December
+2026 told operators to leave the 256-bit curves.
+
+nginx hands the list to OpenSSL as written, and OpenSSL 3.5 accepts it.
+The public site, asked from outside with one group per connection,
+completes the handshake with `X25519MLKEM768`, `SecP384r1MLKEM1024` and
+`secp384r1`, and refuses `X25519`, `prime256v1`, `secp521r1` and `X448`
+alone. The same test for another host:
+
+```sh
+openssl s_client -connect your-domain:443 -groups X25519 </dev/null
+```
+
+It needs an `openssl` that knows the group it asks for (3.5 for the hybrid
+ones) and must fail for `X25519` and `prime256v1`.
+
+The certificate is a separate matter. It authenticates the server and
+cannot be attacked after the fact: a recorded connection is protected by
+the key exchange above. Public certificate authorities did not issue
+post-quantum certificates when this was written, so use an RSA key of 3072
+bits or more or a P-384 key (`certbot --key-type rsa --rsa-key-size 4096`,
+or `--key-type ecdsa --elliptic-curve secp384r1`), not P-256.
+
+A relay that terminates TLS itself (no proxy) offers `X25519MLKEM768` and
+`secp384r1`, TLS 1.3 only; that is fixed in the binary.
+
 The PinChat server:
 
 ```nginx

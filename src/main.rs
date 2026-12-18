@@ -635,6 +635,13 @@ async fn run() {
         // Start the server with HTTPS
         tracing::info!("Starting HTTPS server on https://{}", addr);
 
+        // Narrow the key exchange before any TLS configuration exists: the
+        // certificate loader below builds on the process-wide provider.
+        if !http_server::install_tls_crypto_provider() {
+            tracing::error!("A TLS provider was installed before the relay's own");
+            std::process::exit(1);
+        }
+
         let tls_config = match RustlsConfig::from_pem_file(&cert_path, &key_path).await {
             Ok(config) => config,
             Err(e) => {
